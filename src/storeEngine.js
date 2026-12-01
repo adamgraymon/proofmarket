@@ -13,6 +13,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { activePersistenceBackend, runUpstashCommand } from "./redisStore.js";
 import {
   DEFAULT_VERITAS_API_BASE,
   SUPPORTED_LOCAL_RUNTIMES,
@@ -248,7 +249,27 @@ export class ProofMarketStoreEngine {
   }
 
   async loadFromDisk() {
-    if (!this.dataFilePath) return { loaded: 0 };
+    if (activePersistenceBackend() === "upstash-redis") {
+      try {
+        const flat = (await runUpstashCommand(["HGETALL", "proofmarket:stores:v1"], { fetchImpl: this.fetchImpl })) || [];
+        let loaded = 0;
+        for (let i = 0; i + 1 < flat.length; i += 2) {
+          try {
+            const parsed = JSON.parse(flat[i + 1]);
+            if (parsed?.handle) {
+              this.stores.set(parsed.handle, parsed);
+              loaded += 1;
+            }
+          } catch {
+            /* ignore corrupted entry */
+          }
+        }
+        return { loaded, backend: "upstash-redis" };
+      } catch {
+        /* fall through to local file */
+      }
+    }
+    if (!this.dataFilePath) return { loaded: 0, backend: "memory" };
     try {
       const raw = await fs.readFile(this.dataFilePath, "utf8");
       const parsed = JSON.parse(raw);
@@ -262,14 +283,32 @@ export class ProofMarketStoreEngine {
       for (const id of parsed?.removedDirectoryIds || []) {
         this.removedDirectoryIds.add(id);
       }
-      return { loaded };
+      return { loaded, backend: "local-file" };
     } catch (err) {
-      if (err.code === "ENOENT") return { loaded: 0 };
-      return { loaded: 0, error: err.message };
+      if (err.code === "ENOENT") return { loaded: 0, backend: "local-file" };
+      return { loaded: 0, backend: "local-file", error: err.message };
     }
   }
 
-  async saveToDisk() {
+  async saveToDisk(changedHandle = null) {
+    if (activePersistenceBackend() === "upstash-redis") {
+      try {
+        if (changedHandle && this.stores.has(changedHandle)) {
+          await runUpstashCommand(
+            ["HSET", "proofmarket:stores:v1", changedHandle, JSON.stringify(this.stores.get(changedHandle))],
+            { fetchImpl: this.fetchImpl }
+          );
+        } else {
+          for (const [h, s] of this.stores.entries()) {
+            await runUpstashCommand(["HSET", "proofmarket:stores:v1", h, JSON.stringify(s)], {
+              fetchImpl: this.fetchImpl,
+            });
+          }
+        }
+      } catch {
+        /* non-fatal */
+      }
+    }
     if (!this.dataFilePath) return;
     try {
       await fs.mkdir(path.dirname(this.dataFilePath), { recursive: true });

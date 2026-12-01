@@ -79,8 +79,23 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   const blockedJson = await blocked.json();
   assert.equal(blockedJson.error, "PUBLIC_DIRECTORY_NO_RESALE_BLOCKED");
 
-  // 4. Live Red Team scorecard endpoint
+  // 4. Live Red Team scorecard endpoint + discovery endpoints (agent.json, sitemap, robots, llms.txt, GET /scan)
   const sc = await fetch(`${base}/api/proofs/scorecard`).then((r) => r.json());
   assert.equal(sc.ok, true);
   assert.equal(sc.summary.passedCount, 32);
+
+  const agentCard = await fetch(`${base}/.well-known/agent.json`).then((r) => r.json());
+  assert.equal(agentCard.name, "ProofMarket");
+  assert.equal(agentCard.protocolVersion, "0.3.0");
+  assert.equal(agentCard.skills.length, 3);
+
+  const sitemap = await fetch(`${base}/sitemap.xml`).then((r) => r.text());
+  assert.ok(sitemap.includes("<lastmod>") && sitemap.includes("/@trustgate"));
+
+  const robots = await fetch(`${base}/robots.txt`).then((r) => r.text());
+  assert.ok(robots.includes("OAI-SearchBot") && robots.includes("Sitemap:"));
+
+  const scanUsage = await fetch(`${base}/scan`).then((r) => r.json());
+  assert.equal(scanUsage.ok, true);
+  assert.ok(scanUsage.example.includes("TS_JEPA"));
 });

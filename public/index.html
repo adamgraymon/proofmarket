@@ -4,7 +4,28 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ProofMarket — AI-First Customizable Agent Stores (Verified by VERITAS-8183)</title>
-  <meta name="description" content="ProofMarket: customizable AI agent stores (/@handle) with mandatory VERITAS-8183 security gate, SHA-256 anti-drift, per-store MCP & A2A channels, 91% creator share in x402 USDC, and Ed25519-verified reviews." />
+  <meta name="description" content="ProofMarket: customizable AI agent stores (/@handle), Local AI Extensions catalog (Ollama, LM Studio, Claude Desktop, Cursor, OpenWebUI), and zero-install GitHub ML/AI repo scanner — verified by VERITAS-8183." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="ProofMarket — Verified AI Agent Stores, Local Extensions &amp; Pre-Download Repo Scanner" />
+  <meta property="og:description" content="Scan any GitHub AI/ML repo or MCP URL before downloading (catches .pt/pickle, torch.load, trust_remote_code, npm postinstall with zero PyTorch model.eval() false positives), install Grade A+ local extensions, or open your own /@handle AI store keeping 91%." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "ProofMarket",
+    "applicationCategory": "SecurityApplication",
+    "operatingSystem": "Web, MCP, A2A",
+    "softwareVersion": "0.1.0",
+    "description": "AI-First customizable agent stores (/@handle), VERITAS-graded Local AI Extensions catalog (Ollama, LM Studio, Claude Desktop, Cursor, OpenWebUI, Antigravity), and zero-install GitHub ML/AI repository safety scanner.",
+    "featureList": [
+      "Zero-Install Pre-Download GitHub Repo & AI Extension Scanner (/scan?url=...)",
+      "AI/ML Specialized Threat Detection (torch.load pickle, binary .pt checkpoints, HuggingFace trust_remote_code, npm postinstall) with zero false positives on PyTorch model.eval()",
+      "Local AI Extensions Catalog with objective VERITAS Safety Grades (A+/A/B/F), Permissions Manifests, and frozen SHA-256 hashes",
+      "Customizable AI Agent Stores (/@handle) with automatic per-store MCP & A2A endpoints and transparent 91% creator / 9% platform x402 USDC settlement",
+      "Ed25519 Offline-Verifiable Reviews & 32/32 Sigstore-Attested ProofMarket Red Team Coverage"
+    ]
+  }
+  </script>
   <style>
     :root {
       --bg: #060913;
@@ -640,6 +661,10 @@ Transforms input payloads cleanly.</textarea>
           </div>
           ${(r.findings || []).length > 0 ? `<ul style="padding-left:18px;margin-bottom:8px;" class="muted">${r.findings.map((f) => `<li><b>[${esc(f.severity)}] ${esc(f.ruleId)}</b> (${esc(f.file)}${f.line ? `:${f.line}` : ""}): ${esc(f.message)}${f.remediation ? ` — <i>Fix: ${esc(f.remediation)}</i>` : ""}</li>`).join("")}</ul>` : `<div class="muted" style="margin-bottom:8px;">Zero static threats, zero malicious npm/setup hooks, and zero credential exfiltration markers detected in scanned files.</div>`}
           ${r.quarantineActionPlan?.filesToQuarantineOrDelete?.length ? `<div class="codebox mono" style="margin-bottom:8px;"><b>Quarantine Command:</b>\n${esc(r.quarantineActionPlan.safeQuarantineCommands.powershell)}</div>` : ""}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <a class="btn btn-primary" href="https://own-adam.onrender.com/trust" target="_blank" rel="noopener">Deep Ed25519 Signed Audit via VERITAS-8183 (x402)</a>
+            ${r.claimOrPublishCta ? `<button class="btn" onclick="navigate('${esc(r.claimOrPublishCta)}')">Publish as Verified Extension / Store</button>` : ""}
+          </div>
           <div class="muted" style="font-size:0.78rem;">${esc((r.limitations || [])[0] || "")}</div>
         </div>`;
       } catch (err) {

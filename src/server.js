@@ -27,6 +27,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
+import { activePersistenceBackend } from "./redisStore.js";
 import { scanPublicRepoOrExtensionUrl } from "./repoScanner.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
 import {
@@ -102,8 +103,96 @@ export async function createProofMarketServer({
           version: "0.1.0",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
+          persistenceBackend: activePersistenceBackend(),
           commercialStoresCount: engine.stores.size,
         });
+      }
+
+      if (req.method === "GET" && (url.pathname === "/.well-known/agent.json" || url.pathname === "/.well-known/agent-card.json")) {
+        return sendJson(res, 200, {
+          protocolVersion: "0.3.0",
+          name: "ProofMarket",
+          version: "0.1.0",
+          description:
+            "AI-First Customizable Agent Stores, Local AI Extensions Catalog (Ollama/LM Studio/Claude Desktop/Cursor/OpenWebUI/Antigravity), and Zero-Install GitHub Repo & AI Extension Pre-Download Scanner — Verified by VERITAS-8183.",
+          url: `${baseUrl}/s/trustgate/a2a`,
+          verifiedBy: "VERITAS-8183",
+          independentAuditorUrl: veritasBaseUrl,
+          endpoints: {
+            storefront: `${baseUrl}/`,
+            zeroInstallScanner: `${baseUrl}/scan?url=https://github.com/owner/repo`,
+            scanRepoApi: `${baseUrl}/api/scan-repo`,
+            commercialStores: `${baseUrl}/api/stores`,
+            localExtensionsCatalog: `${baseUrl}/api/extensions`,
+            veritasPublicDirectory: `${baseUrl}/api/directory`,
+            redTeamScorecard: `${baseUrl}/api/proofs/scorecard`,
+            offlineActaVerifier: `${baseUrl}/api/verify-acta`,
+            llmsIndex: `${baseUrl}/llms.txt`,
+          },
+          skills: [
+            {
+              id: "scan_repo_before_downloading",
+              name: "Zero-Install GitHub Repo & AI Extension Pre-Download Scanner",
+              description: "Scans public GitHub ML/AI/MCP repos for postinstall trojans, unsafe torch.load/pickle, HuggingFace trust_remote_code, credentials, and binary checkpoints.",
+              tags: ["security", "ml-security", "github", "quarantine"],
+            },
+            {
+              id: "discover_local_ai_extensions",
+              name: "Discover Graded Local AI Extensions (A+/A/B)",
+              description: "Lists VERITAS-graded local extensions for Ollama, LM Studio, Claude Desktop, Cursor, OpenWebUI, and Antigravity with permissions manifests and SHA-256 hashes.",
+              tags: ["ollama", "lm-studio", "cursor", "claude-desktop", "extensions"],
+            },
+            {
+              id: "discover_verified_ai_stores",
+              name: "Discover Customizable AI Stores (MCP + A2A + x402)",
+              description: "Lists opt-in commercial AI stores with per-store MCP/A2A endpoints, frozen SHA-256 anti-drift, and 91%/9% transparent x402 USDC settlement.",
+              tags: ["marketplace", "mcp", "a2a", "x402"],
+            },
+          ],
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/sitemap.xml") {
+        const lastmod = new Date().toISOString().slice(0, 10);
+        const stores = engine.listCommercialStores({ baseUrl });
+        const paths = [
+          ["/", "1.0"],
+          ["/scan", "0.98"],
+          ["/create-store", "0.95"],
+          ["/verify", "0.95"],
+          ["/api/extensions", "0.96"],
+          ["/api/stores", "0.95"],
+          ["/api/proofs/scorecard", "0.96"],
+          ["/llms.txt", "0.95"],
+          ["/.well-known/agent.json", "0.95"],
+          ...stores.map((s) => [`/@${s.handle}`, "0.94"]),
+        ];
+        const xml = [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+          ...paths.map(([p, pr]) => `  <url><loc>${baseUrl}${p}</loc><lastmod>${lastmod}</lastmod><priority>${pr}</priority></url>`),
+          "</urlset>",
+        ].join("\n");
+        res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8" });
+        return res.end(xml);
+      }
+
+      if (req.method === "GET" && url.pathname === "/robots.txt") {
+        const robots = [
+          "User-agent: *",
+          "User-agent: GPTBot",
+          "User-agent: OAI-SearchBot",
+          "User-agent: ClaudeBot",
+          "User-agent: PerplexityBot",
+          "User-agent: Google-Extended",
+          "User-agent: DeepSeekBot",
+          "Allow: /",
+          `Sitemap: ${baseUrl}/sitemap.xml`,
+          `# LLMs Index: ${baseUrl}/llms.txt`,
+          `# Agent Card: ${baseUrl}/.well-known/agent.json`,
+        ].join("\n");
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end(robots);
       }
 
       if (req.method === "GET" && url.pathname === "/llms.txt") {
