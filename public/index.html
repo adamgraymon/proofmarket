@@ -649,6 +649,14 @@ Transforms input payloads cleanly.</textarea>
 
     loadInitialMeta();
     renderRoute();
+    const initialScanParam = new URLSearchParams(window.location.search).get("url");
+    if (initialScanParam) {
+      const box = document.getElementById("quickScanUrl");
+      if (box) {
+        box.value = initialScanParam;
+        runQuickRepoScan();
+      }
+    }
   </script>
 </body>
 </html>

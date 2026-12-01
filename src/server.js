@@ -122,7 +122,7 @@ export async function createProofMarketServer({
           `- Local AI Extensions Catalog (Ollama / LM Studio / Claude Desktop / Cursor / OpenWebUI / Antigravity): GET ${baseUrl}/api/extensions`,
           `- VERITAS Public Directory (No Resale): GET ${baseUrl}/api/directory`,
           `- ProofMarket Red Team Scorecard (100% Promise Coverage): GET ${baseUrl}/api/proofs/scorecard`,
-          `- Pre-Download GitHub Repo & AI Extension Scanner: POST ${baseUrl}/api/scan-repo`,
+          `- Zero-Install Pre-Download Repo & AI Extension Scanner: GET ${baseUrl}/scan?url=https://github.com/owner/repo · POST ${baseUrl}/api/scan-repo`,
           `- Offline Ed25519 Acta Verifier: POST ${baseUrl}/api/verify-acta`,
           "",
           "## Active Verified Commercial Stores",
@@ -143,6 +143,32 @@ export async function createProofMarketServer({
       if (req.method === "POST" && url.pathname === "/api/scan-repo") {
         const body = await readJsonBody(req);
         const targetUrl = body?.url || body?.repoUrl || body?.targetUrl || "";
+        const report = await scanPublicRepoOrExtensionUrl(targetUrl, {
+          veritasBaseUrl,
+          fetchImpl,
+        });
+        return sendJson(res, report.ok ? 200 : report.status || 400, report);
+      }
+
+      // Zero-install URL scanner: GET /scan?url=https://github.com/owner/repo
+      if (req.method === "GET" && (url.pathname === "/scan" || url.pathname === "/api/scan-repo")) {
+        const targetUrl = url.searchParams.get("url") || url.searchParams.get("repo") || "";
+        const wantsHtml =
+          url.pathname === "/scan" &&
+          String(req.headers.accept || "").includes("text/html") &&
+          url.searchParams.get("format") !== "json";
+        if (wantsHtml) {
+          const html = await getIndexHtml();
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          return res.end(html);
+        }
+        if (!targetUrl) {
+          return sendJson(res, 200, {
+            ok: true,
+            usage: `GET ${baseUrl}/scan?url=https://github.com/owner/repo (zero-install pre-download safety scan)`,
+            example: `${baseUrl}/scan?url=https://github.com/Sennadir/TS_JEPA`,
+          });
+        }
         const report = await scanPublicRepoOrExtensionUrl(targetUrl, {
           veritasBaseUrl,
           fetchImpl,
