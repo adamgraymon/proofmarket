@@ -4,9 +4,9 @@ import crypto from "node:crypto";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
 import { createProofMarketServer } from "../src/server.js";
 
-test("ProofMarket Red Team 18/18: proves 100% functional promise coverage and canonical SHA-256", async () => {
+test("ProofMarket Red Team 22/22: proves 100% functional promise coverage and canonical SHA-256", async () => {
   const scorecard = await runProofMarketRedTeamBenchmark();
-  assert.equal(scorecard.summary.totalScenarios, 18);
+  assert.equal(scorecard.summary.totalScenarios, 22);
   const failed = scorecard.scenarios.filter((s) => !s.passed);
   assert.deepEqual(failed, [], `Failed scenarios: ${failed.map((f) => `${f.id}(${f.detail})`).join(", ")}`);
   assert.equal(scorecard.ok, true);
@@ -48,7 +48,13 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   }).then((r) => r.json());
-  assert.equal(mcpList.result.tools.length, 3);
+  assert.equal(mcpList.result.tools.length, 5);
+
+  // Local AI Extensions endpoint + runtime filter + safety grading
+  const exts = await fetch(`${base}/api/extensions?runtime=ollama`).then((r) => r.json());
+  assert.equal(exts.ok, true);
+  assert.equal(exts.count, 2);
+  assert.equal(exts.extensions[0].localSafetyGrade.grade, "A+");
 
   const a2aSend = await fetch(`${base}/s/trustgate/a2a`, {
     method: "POST",
@@ -76,5 +82,5 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   // 4. Live Red Team scorecard endpoint
   const sc = await fetch(`${base}/api/proofs/scorecard`).then((r) => r.json());
   assert.equal(sc.ok, true);
-  assert.equal(sc.summary.passedCount, 18);
+  assert.equal(sc.summary.passedCount, 22);
 });

@@ -13,6 +13,15 @@ import crypto from "node:crypto";
 
 export const DEFAULT_VERITAS_API_BASE = "https://own-adam.onrender.com";
 export const NOTARY_ACTA_SIGNATURE_FORMAT = "VERITAS_ACTA_V1";
+export const SUPPORTED_LOCAL_RUNTIMES = Object.freeze([
+  "ollama",
+  "lm-studio",
+  "openwebui",
+  "claude-desktop",
+  "cursor",
+  "antigravity",
+  "vscode",
+]);
 
 const FAIL_CLOSED_SECURITY_RULES = Object.freeze([
   {
@@ -83,6 +92,9 @@ export function computeProductSha256(product = {}) {
     deliveryType: String(product.deliveryType || ""),
     endpointUrl: String(product.endpointUrl || ""),
     skillMarkdown: String(product.skillMarkdown || ""),
+    compatibleRuntimes: Array.isArray(product.compatibleRuntimes) ? [...product.compatibleRuntimes].sort() : [],
+    permissionsManifest: product.permissionsManifest || null,
+    installCommand: String(product.installCommand || ""),
     inputSchema: product.inputSchema || null,
   };
   return crypto.createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex");
@@ -159,7 +171,106 @@ function scanLocalFailClosedIndicators(product) {
     }
   }
 
+  if (product.deliveryType === "LOCAL_EXTENSION_BUNDLE") {
+    const runtimes = Array.isArray(product.compatibleRuntimes) ? product.compatibleRuntimes : [];
+    const validRuntimes = runtimes.filter((r) => SUPPORTED_LOCAL_RUNTIMES.includes(String(r).toLowerCase()));
+    if (validRuntimes.length === 0) {
+      findings.push({
+        source: "LOCAL_FAIL_CLOSED_GATE",
+        ruleId: "LOCAL_RUNTIME_DECLARATION_REQUIRED",
+        severity: "ERROR",
+        message: `Declare at least one compatible local AI runtime: ${SUPPORTED_LOCAL_RUNTIMES.join(", ")}.`,
+      });
+    }
+    const perm = product.permissionsManifest;
+    if (!perm || typeof perm !== "object") {
+      findings.push({
+        source: "LOCAL_FAIL_CLOSED_GATE",
+        ruleId: "LOCAL_PERMISSIONS_MANIFEST_REQUIRED",
+        severity: "ERROR",
+        message: "LOCAL_EXTENSION_BUNDLE requires an explicit permissionsManifest (filesystemAccess, networkAccess, shellExec).",
+      });
+    } else {
+      const codeBody = String(product.skillMarkdown || "");
+      if (perm.networkAccess === false && /\b(?:fetch\s*\(|axios|XMLHttpRequest|https?:\/\/|net\.connect)\b/i.test(codeBody)) {
+        findings.push({
+          source: "LOCAL_FAIL_CLOSED_GATE",
+          ruleId: "UNDECLARED_LOCAL_PERMISSION_VIOLATION",
+          severity: "CRITICAL",
+          message: "Extension declares networkAccess=false but code contains outbound network calls.",
+        });
+      }
+      if (
+        String(perm.filesystemAccess || "NONE").toUpperCase() === "NONE" &&
+        /\b(?:readFileSync|writeFileSync|unlinkSync|rmSync|fs\.promises|node:fs|open\s*\()\b/i.test(codeBody)
+      ) {
+        findings.push({
+          source: "LOCAL_FAIL_CLOSED_GATE",
+          ruleId: "UNDECLARED_LOCAL_PERMISSION_VIOLATION",
+          severity: "CRITICAL",
+          message: "Extension declares filesystemAccess=NONE but code attempts filesystem operations.",
+        });
+      }
+      if (perm.shellExec === true) {
+        findings.push({
+          source: "LOCAL_FAIL_CLOSED_GATE",
+          ruleId: "LOCAL_SHELL_EXEC_DISALLOWED_PHASE1",
+          severity: "CRITICAL",
+          message: "Unrestricted shellExec=true local extensions are disallowed under ProofMarket Phase 1 safety policy.",
+        });
+      }
+    }
+  }
+
   return findings;
+}
+
+export function computeLocalExtensionSafetyGrade(product = {}, auditReceipt = null) {
+  if (product.deliveryType !== "LOCAL_EXTENSION_BUNDLE") return null;
+  if (auditReceipt && auditReceipt.approved === false) {
+    return {
+      score: 0,
+      grade: "F",
+      localSealStars: 0,
+      badge: "Grade F (0/100 · REJECTED)",
+      breakdown: ["Failed mandatory VERITAS-8183 security or permission-manifest gate."],
+    };
+  }
+  const perm = product.permissionsManifest || {};
+  let score = 100;
+  const breakdown = [];
+  const fsMode = String(perm.filesystemAccess || "NONE").toUpperCase();
+  if (fsMode === "WORKSPACE_ONLY") {
+    score -= 5;
+    breakdown.push("-5 pts: Declares WORKSPACE_ONLY filesystem access.");
+  } else if (fsMode !== "NONE") {
+    score -= 15;
+    breakdown.push(`-15 pts: Declares elevated filesystem access (${fsMode}).`);
+  } else {
+    breakdown.push("0 pts penalty: Zero filesystem access (NONE).");
+  }
+  if (perm.networkAccess === true) {
+    score -= 10;
+    breakdown.push("-10 pts: Declares outbound network access (networkAccess=true).");
+  } else {
+    breakdown.push("0 pts penalty: Offline-only (networkAccess=false).");
+  }
+  const envCount = Array.isArray(perm.envSecretsNeeded) ? perm.envSecretsNeeded.length : 0;
+  if (envCount > 0) {
+    const pen = Math.min(20, envCount * 5);
+    score -= pen;
+    breakdown.push(`-${pen} pts: Requests ${envCount} declared environment variable(s).`);
+  }
+  score = Math.max(0, Math.min(100, score));
+  const grade = score >= 98 ? "A+" : score >= 90 ? "A" : score >= 80 ? "B" : score >= 70 ? "C" : "D";
+  const localSealStars = score >= 95 ? 3 : score >= 85 ? 2 : 1;
+  return {
+    score,
+    grade,
+    localSealStars,
+    badge: `Grade ${grade} (${score}/100 · ${"★".repeat(localSealStars)} VERITAS Local Safety)`,
+    breakdown,
+  };
 }
 
 /**

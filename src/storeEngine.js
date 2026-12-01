@@ -15,6 +15,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
   DEFAULT_VERITAS_API_BASE,
+  SUPPORTED_LOCAL_RUNTIMES,
+  computeLocalExtensionSafetyGrade,
   computeProductSha256,
   evaluateProductIntegrity,
   runMandatoryVeritasProductAudit,
@@ -32,6 +34,7 @@ export const ALLOWED_VERTICALS = Object.freeze([
   "DATA_ORACLES_AND_QUANT",
   "AGENT_SKILLS_AND_WORKFLOWS",
   "FINOPS_AND_AI_INFRA",
+  "LOCAL_AI_EXTENSIONS",
 ]);
 
 export function normalizeHandle(raw) {
@@ -119,22 +122,84 @@ function buildSeededOfficialStore() {
       },
       createdAt: now,
     },
+    {
+      id: "veritas-local-skill-guard",
+      title: "VERITAS Local Skill & Extension Guard (Offline)",
+      description:
+        "Free open-source local AI extension that scans SKILL.md and local prompt bundles for credential theft, shell sinks, and prompt injection 100% offline before execution.",
+      priceUsdc: 0,
+      deliveryType: "LOCAL_EXTENSION_BUNDLE",
+      endpointUrl: "",
+      compatibleRuntimes: ["ollama", "claude-desktop", "cursor", "antigravity", "openwebui"],
+      permissionsManifest: {
+        filesystemAccess: "WORKSPACE_ONLY",
+        networkAccess: false,
+        shellExec: false,
+        envSecretsNeeded: [],
+      },
+      installCommand: "npx @proofmarket/install veritas-local-skill-guard --verify-sha256",
+      skillMarkdown: [
+        "---",
+        "name: veritas-local-skill-guard",
+        "description: Offline local scanner for SKILL.md and local AI extension bundles.",
+        "---",
+        "# VERITAS Local Skill Guard",
+        "Runs purely offline inside your workspace with zero outbound network calls and zero shell execution.",
+      ].join("\n"),
+      inputSchema: {
+        type: "object",
+        properties: { targetPath: { type: "string", description: "Workspace file path to inspect." } },
+      },
+      createdAt: now,
+    },
+    {
+      id: "local-schema-token-slimmer",
+      title: "Local LLM Context & Tool-Schema Slimmer (Pro)",
+      description:
+        "Zero-network local extension for Ollama, LM Studio, OpenWebUI, and Cursor that compresses verbose MCP/function schemas by 60-80% to speed up local quantized models.",
+      priceUsdc: 0.5,
+      deliveryType: "LOCAL_EXTENSION_BUNDLE",
+      endpointUrl: "",
+      compatibleRuntimes: ["ollama", "lm-studio", "openwebui", "cursor", "vscode"],
+      permissionsManifest: {
+        filesystemAccess: "NONE",
+        networkAccess: false,
+        shellExec: false,
+        envSecretsNeeded: [],
+      },
+      installCommand: "npx @proofmarket/install local-schema-token-slimmer --verify-sha256",
+      skillMarkdown: [
+        "---",
+        "name: local-schema-token-slimmer",
+        "description: Pure in-memory JSON schema minifier and prompt-token slimmer for local LLM runtimes.",
+        "---",
+        "# Local Schema Token Slimmer",
+        "Zero filesystem access, zero network calls, zero shell execution.",
+      ].join("\n"),
+      inputSchema: {
+        type: "object",
+        properties: { toolsManifest: { type: "array", description: "Array of tool schemas to compress." } },
+      },
+      createdAt: now,
+    },
   ].map((p) => {
     const sha = computeProductSha256(p);
+    const receipt = {
+      approved: true,
+      veritasBaseUrl: DEFAULT_VERITAS_API_BASE,
+      verificationMode: "VERITAS_8183_OFFICIAL_SEED_VERIFIED",
+      checkedAt: now,
+      approvedProductSha256: sha,
+      candidateProductSha256: sha,
+      veritasVerdict: "APPROVED_CLEAN",
+      veritasTrustScore: 95,
+      findings: [],
+    };
     return {
       ...p,
       status: "PUBLISHED",
-      veritasAuditReceipt: {
-        approved: true,
-        veritasBaseUrl: DEFAULT_VERITAS_API_BASE,
-        verificationMode: "VERITAS_8183_OFFICIAL_SEED_VERIFIED",
-        checkedAt: now,
-        approvedProductSha256: sha,
-        candidateProductSha256: sha,
-        veritasVerdict: "APPROVED_CLEAN",
-        veritasTrustScore: 95,
-        findings: [],
-      },
+      localSafetyGrade: computeLocalExtensionSafetyGrade(p, receipt),
+      veritasAuditReceipt: receipt,
     };
   });
 
@@ -277,6 +342,36 @@ export class ProofMarketStoreEngine {
       .map((s) => this.decorateStore(s, baseUrl));
   }
 
+  listLocalExtensions({ runtime = null, query = "", baseUrl = "http://localhost:3500" } = {}) {
+    const rt = runtime ? String(runtime).trim().toLowerCase() : null;
+    const q = String(query || "").trim().toLowerCase();
+    const out = [];
+    for (const store of this.stores.values()) {
+      const decorated = this.decorateStore(store, baseUrl);
+      for (const p of decorated.products) {
+        if (p.deliveryType !== "LOCAL_EXTENSION_BUNDLE") continue;
+        if (!p.integrity?.intact) continue;
+        const runtimes = (p.compatibleRuntimes || []).map((r) => String(r).toLowerCase());
+        if (rt && !runtimes.includes(rt)) continue;
+        if (q && !`${p.title} ${p.description} ${store.handle} ${runtimes.join(" ")}`.toLowerCase().includes(q)) {
+          continue;
+        }
+        out.push({
+          ...p,
+          storeHandle: store.handle,
+          storeDisplayName: store.displayName,
+          storefrontUrl: decorated.channels.storefrontUrl,
+          veritasStoreSeal: store.veritasSeal,
+          localSafetyGrade: p.localSafetyGrade || computeLocalExtensionSafetyGrade(p, p.veritasAuditReceipt),
+          verifiedReviewsCount: decorated.reviewsSummary.verifiedReviewsCount,
+          averageRatingOutOf5: decorated.reviewsSummary.averageRatingOutOf5,
+        });
+      }
+    }
+    out.sort((a, b) => (b.localSafetyGrade?.score ?? 0) - (a.localSafetyGrade?.score ?? 0));
+    return out;
+  }
+
   getStore(handle, baseUrl = "http://localhost:3500") {
     const clean = normalizeHandle(handle);
     const store = this.stores.get(clean);
@@ -364,17 +459,34 @@ export class ProofMarketStoreEngine {
     if (!title || !description) {
       return { ok: false, status: 400, error: "MISSING_PRODUCT_FIELDS", reason: "Both title and description are required." };
     }
-    if (!Number.isFinite(priceUsdc) || priceUsdc < 0.01 || priceUsdc > 10000) {
-      return { ok: false, status: 400, error: "INVALID_PRICE_USDC", reason: "priceUsdc must be between 0.01 and 10000 USDC." };
-    }
-
-    const deliveryType = ["SKILL_PACKAGE", "REMOTE_MCP_ENDPOINT", "REMOTE_API_X402"].includes(productInput.deliveryType)
+    const deliveryType = [
+      "SKILL_PACKAGE",
+      "REMOTE_MCP_ENDPOINT",
+      "REMOTE_API_X402",
+      "LOCAL_EXTENSION_BUNDLE",
+    ].includes(productInput.deliveryType)
       ? productInput.deliveryType
       : "SKILL_PACKAGE";
+
+    const minPrice = deliveryType === "LOCAL_EXTENSION_BUNDLE" ? 0 : 0.01;
+    if (!Number.isFinite(priceUsdc) || priceUsdc < minPrice || priceUsdc > 10000) {
+      return {
+        ok: false,
+        status: 400,
+        error: "INVALID_PRICE_USDC",
+        reason: `priceUsdc must be between ${minPrice} and 10000 USDC.`,
+      };
+    }
 
     const id =
       normalizeHandle(productInput.id || title) ||
       `prod-${crypto.randomUUID().slice(0, 8)}`;
+
+    const compatibleRuntimes = Array.isArray(productInput.compatibleRuntimes)
+      ? productInput.compatibleRuntimes
+          .map((r) => String(r).trim().toLowerCase())
+          .filter((r) => SUPPORTED_LOCAL_RUNTIMES.includes(r))
+      : [];
 
     const candidate = {
       id,
@@ -384,6 +496,13 @@ export class ProofMarketStoreEngine {
       deliveryType,
       endpointUrl: String(productInput.endpointUrl || "").trim(),
       skillMarkdown: String(productInput.skillMarkdown || ""),
+      compatibleRuntimes,
+      permissionsManifest:
+        deliveryType === "LOCAL_EXTENSION_BUNDLE" ? productInput.permissionsManifest || null : undefined,
+      installCommand:
+        deliveryType === "LOCAL_EXTENSION_BUNDLE"
+          ? String(productInput.installCommand || `npx @proofmarket/install ${id} --verify-sha256`).trim().slice(0, 180)
+          : "",
       inputSchema: productInput.inputSchema || { type: "object", properties: {} },
       createdAt: new Date().toISOString(),
     };
@@ -400,6 +519,7 @@ export class ProofMarketStoreEngine {
         status: 422,
         error: "REJECTED_BY_VERITAS_GATE",
         reason: "Mandatory VERITAS-8183 security gate rejected this product before publication.",
+        localSafetyGrade: computeLocalExtensionSafetyGrade(candidate, auditReceipt),
         veritasAuditReceipt: auditReceipt,
       };
     }
@@ -407,6 +527,7 @@ export class ProofMarketStoreEngine {
     const approvedProduct = {
       ...candidate,
       status: "PUBLISHED",
+      localSafetyGrade: computeLocalExtensionSafetyGrade(candidate, auditReceipt),
       veritasAuditReceipt: auditReceipt,
     };
 
@@ -518,6 +639,28 @@ export class ProofMarketStoreEngine {
     }
 
     const totalUsdc = round6(product.priceUsdc);
+    if (totalUsdc === 0 && product.deliveryType === "LOCAL_EXTENSION_BUNDLE") {
+      return {
+        ok: true,
+        status: 200,
+        mode: "FREE_VERIFIED_OPEN_EXTENSION",
+        storeHandle: store.handle,
+        productId: product.id,
+        productTitle: product.title,
+        verifiedProductSha256: integrity.currentSha256,
+        localSafetyGrade: product.localSafetyGrade || computeLocalExtensionSafetyGrade(product, product.veritasAuditReceipt),
+        compatibleRuntimes: product.compatibleRuntimes || [],
+        permissionsManifest: product.permissionsManifest || null,
+        installCommand: product.installCommand || `npx @proofmarket/install ${product.id} --verify-sha256`,
+        pricingBreakdown: {
+          totalPriceUsdc: 0,
+          creatorSharePct: 100,
+          creatorReceivesUsdc: 0,
+          proofMarketFeePct: 0,
+          proofMarketFeeUsdc: 0,
+        },
+      };
+    }
     const creatorReceivesUsdc = round6((totalUsdc * PROOFMARKET_CREATOR_SHARE_PCT) / 100);
     const proofMarketFeeUsdc = round6(totalUsdc - creatorReceivesUsdc);
 

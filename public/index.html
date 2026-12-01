@@ -115,7 +115,8 @@
       <span class="brand-badge">Verified by VERITAS-8183</span>
     </div>
     <div class="nav-links">
-      <button class="btn" id="nav-commercial" onclick="navigate('/')">Commercial Stores</button>
+      <button class="btn" id="nav-commercial" onclick="showCommercialTab()">Commercial Stores</button>
+      <button class="btn" id="nav-extensions" onclick="showExtensionsTab()">Local AI Extensions</button>
       <button class="btn" id="nav-directory" onclick="showDirectoryTab()">Public Directory (No Resale)</button>
       <button class="btn btn-primary" id="nav-create" onclick="navigate('/create-store')">+ Open AI Store</button>
       <button class="btn" id="nav-verify" onclick="navigate('/verify')">Verify Proofs</button>
@@ -159,6 +160,18 @@
       renderRoute();
     }
 
+    function showCommercialTab() {
+      currentTab = "commercial";
+      if (window.location.pathname !== "/") window.history.pushState({}, "", "/");
+      renderRoute();
+    }
+
+    function showExtensionsTab() {
+      currentTab = "extensions";
+      if (window.location.pathname !== "/") window.history.pushState({}, "", "/");
+      renderRoute();
+    }
+
     function showDirectoryTab() {
       currentTab = "directory";
       if (window.location.pathname !== "/") {
@@ -191,7 +204,30 @@
     async function renderHome() {
       const view = document.getElementById("view");
       document.getElementById("nav-commercial").className = currentTab === "commercial" ? "btn btn-active" : "btn";
+      document.getElementById("nav-extensions").className = currentTab === "extensions" ? "btn btn-active" : "btn";
       document.getElementById("nav-directory").className = currentTab === "directory" ? "btn btn-active" : "btn";
+
+      if (currentTab === "extensions") {
+        const data = await fetch("/api/extensions").then((r) => r.json());
+        const exts = data.extensions || [];
+        view.innerHTML = `
+          <div class="toolbar">
+            <div>
+              <h2>Local AI Extensions Catalog (Ollama · LM Studio · Claude Desktop · Cursor · OpenWebUI · Antigravity)</h2>
+              <div class="muted">Every local extension carries an objective VERITAS Local Safety Grade (A+/A/B), explicit Permissions Manifest, and frozen SHA-256 bundle hash.</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${["all", "ollama", "lm-studio", "claude-desktop", "cursor", "openwebui", "antigravity"]
+                .map((rt) => `<button class="btn" onclick="filterExtensionsByRuntime('${rt}')">${rt === "all" ? "All Runtimes" : rt}</button>`)
+                .join("")}
+            </div>
+          </div>
+          <div class="grid" id="extensionsGrid"></div>
+        `;
+        window.__allLocalExtensions = exts;
+        renderExtensionCards(exts);
+        return;
+      }
 
       if (currentTab === "commercial") {
         const data = await fetch("/api/stores").then((r) => r.json());
@@ -249,6 +285,41 @@
           </div>
         `;
       }
+    }
+
+    function filterExtensionsByRuntime(rt) {
+      const all = window.__allLocalExtensions || [];
+      const filtered = rt === "all" ? all : all.filter((e) => (e.compatibleRuntimes || []).includes(rt));
+      renderExtensionCards(filtered);
+    }
+
+    function renderExtensionCards(exts) {
+      const grid = document.getElementById("extensionsGrid");
+      if (!grid) return;
+      grid.innerHTML = exts
+        .map(
+          (e) => `
+        <div class="card" style="border-top:3px solid #38bdf8;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="pill pill-green">${esc(e.localSafetyGrade?.badge || "VERITAS Local Safe")}</span>
+            <span class="pill">${e.priceUsdc === 0 ? "FREE (0 USDC)" : `${e.priceUsdc} USDC`}</span>
+          </div>
+          <h3>${esc(e.title)}</h3>
+          <p class="muted">${esc(e.description)}</p>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${(e.compatibleRuntimes || []).map((r) => `<span class="pill">${esc(r)}</span>`).join("")}
+          </div>
+          <div class="muted mono">
+            Permissions: FS=${esc(e.permissionsManifest?.filesystemAccess || "NONE")} · NET=${e.permissionsManifest?.networkAccess ? "YES" : "OFFLINE"} · SHELL=${e.permissionsManifest?.shellExec ? "YES" : "BLOCKED"}<br/>
+            SHA-256: ${esc(e.integrity?.currentSha256?.slice(0, 20) || "")}...
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px;">
+            <button class="btn btn-primary" onclick="copyText('${esc(e.installCommand)}', this)">Copy Install + SHA-256</button>
+            <button class="btn" onclick="navigate('/@${esc(e.storeHandle)}')">Store @${esc(e.storeHandle)}</button>
+          </div>
+        </div>`
+        )
+        .join("");
     }
 
     function filterCommercialStores(q) {
@@ -414,6 +485,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
             <div class="field"><label>Delivery Type</label>
               <select id="pType">
                 <option value="SKILL_PACKAGE">SKILL_PACKAGE (SKILL.md)</option>
+                <option value="LOCAL_EXTENSION_BUNDLE">LOCAL_EXTENSION_BUNDLE (Ollama / LM Studio / Cursor / Claude Desktop)</option>
                 <option value="REMOTE_MCP_ENDPOINT">REMOTE_MCP_ENDPOINT (HTTPS)</option>
               </select>
             </div>
@@ -469,6 +541,8 @@ Transforms input payloads cleanly.</textarea>
           deliveryType: document.getElementById("pType").value,
           endpointUrl: document.getElementById("pUrl").value,
           skillMarkdown: document.getElementById("pSkill").value,
+          compatibleRuntimes: document.getElementById("pType").value === "LOCAL_EXTENSION_BUNDLE" ? ["ollama", "claude-desktop", "cursor"] : undefined,
+          permissionsManifest: document.getElementById("pType").value === "LOCAL_EXTENSION_BUNDLE" ? { filesystemAccess: "NONE", networkAccess: false, shellExec: false, envSecretsNeeded: [] } : undefined,
         }),
       });
       const data = await resp.json();

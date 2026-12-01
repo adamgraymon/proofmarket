@@ -118,6 +118,7 @@ export async function createProofMarketServer({
           "",
           "## Public APIs & Verification",
           `- Commercial Stores (Opt-in): GET ${baseUrl}/api/stores`,
+          `- Local AI Extensions Catalog (Ollama / LM Studio / Claude Desktop / Cursor / OpenWebUI / Antigravity): GET ${baseUrl}/api/extensions`,
           `- VERITAS Public Directory (No Resale): GET ${baseUrl}/api/directory`,
           `- ProofMarket Red Team Scorecard (100% Promise Coverage): GET ${baseUrl}/api/proofs/scorecard`,
           `- Offline Ed25519 Acta Verifier: POST ${baseUrl}/api/verify-acta`,
@@ -151,6 +152,19 @@ export async function createProofMarketServer({
         const query = url.searchParams.get("q") || "";
         const stores = engine.listCommercialStores({ vertical, query, baseUrl });
         return sendJson(res, 200, { ok: true, count: stores.length, stores });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/extensions") {
+        const runtime = url.searchParams.get("runtime") || null;
+        const query = url.searchParams.get("q") || "";
+        const extensions = engine.listLocalExtensions({ runtime, query, baseUrl });
+        return sendJson(res, 200, {
+          ok: true,
+          standard: "PROOFMARKET-LOCAL-AI-EXTENSIONS-V1",
+          supportedRuntimes: ["ollama", "lm-studio", "openwebui", "claude-desktop", "cursor", "antigravity", "vscode"],
+          count: extensions.length,
+          extensions,
+        });
       }
 
       if (req.method === "POST" && url.pathname === "/api/stores") {
