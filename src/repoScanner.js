@@ -8,6 +8,7 @@
  * Never runs `npm install`, `pip install`, or untrusted repo code on the host.
  */
 
+import { createGunzip } from "node:zlib";
 import { DEFAULT_VERITAS_API_BASE, validatePublicHttpsEndpoint } from "./veritasGate.js";
 
 const MAX_FILES_TO_SCAN = 15;
@@ -293,12 +294,163 @@ function isInspectableSourceFile(name) {
   return /\.(?:py|js|mjs|cjs|ts|sh|json|md|toml|txt|yml|yaml)$/i.test(name);
 }
 
+function prioritizeCandidatePaths(paths) {
+  return [...paths].sort((a, b) => {
+    const aBase = a.split("/").pop().toLowerCase();
+    const bBase = b.split("/").pop().toLowerCase();
+    const aPrio = PRIORITY_NAMES.has(aBase) ? 0 : a.includes("/") ? 2 : 1;
+    const bPrio = PRIORITY_NAMES.has(bBase) ? 0 : b.includes("/") ? 2 : 1;
+    return aPrio - bPrio || a.localeCompare(b);
+  });
+}
+
+/**
+ * Zero-rate-limit GitHub fallback via codeload.github.com tarball stream.
+ * Parses POSIX ustar headers on the fly so large binary checkpoints (.pt/.pkl/.ckpt)
+ * are detected by path without buffering their payload into RAM.
+ */
+async function fetchGitHubViaCodeloadTarball(
+  gh,
+  { fetchImpl = fetch, signal, maxCompressedBytes = 12 * 1024 * 1024 } = {}
+) {
+  const tarUrl = `https://codeload.github.com/${gh.owner}/${gh.repo}/tar.gz/HEAD`;
+  const resp = await fetchImpl(tarUrl, {
+    headers: { "User-Agent": "ProofMarket-VERITAS-RepoScanner/0.1" },
+    redirect: "follow",
+    signal,
+  });
+  if (!resp.ok || !resp.body) {
+    return { ok: false, status: resp.status || 502 };
+  }
+
+  const candidateFiles = new Map();
+  const binaryPickleArtifacts = [];
+  let truncatedArchive = false;
+
+  // Incremental POSIX tar parser state
+  let mode = "HEADER";
+  let headerBuf = Buffer.alloc(0);
+  let remainingData = 0;
+  let remainingPad = 0;
+  let currentRelPath = null;
+  let currentChunks = null;
+
+  function processDecompressedChunk(chunk) {
+    let offset = 0;
+    while (offset < chunk.length) {
+      if (mode === "HEADER") {
+        const need = 512 - headerBuf.length;
+        const take = Math.min(need, chunk.length - offset);
+        headerBuf = Buffer.concat([headerBuf, chunk.subarray(offset, offset + take)]);
+        offset += take;
+        if (headerBuf.length < 512) break;
+
+        // End-of-archive zero block
+        if (headerBuf.every((b) => b === 0)) {
+          headerBuf = Buffer.alloc(0);
+          continue;
+        }
+
+        const rawName = headerBuf.subarray(0, 100).toString("utf8").replace(/\0.*$/, "");
+        const rawPrefix = headerBuf.subarray(345, 500).toString("utf8").replace(/\0.*$/, "");
+        const fullName = rawPrefix ? `${rawPrefix}/${rawName}` : rawName;
+        const typeFlag = headerBuf.subarray(156, 157).toString("utf8");
+        const sizeOctal = headerBuf.subarray(124, 136).toString("utf8").replace(/\0.*$/, "").trim();
+        const size = Number.parseInt(sizeOctal || "0", 8) || 0;
+        headerBuf = Buffer.alloc(0);
+
+        const slashIdx = fullName.indexOf("/");
+        const relPath = slashIdx >= 0 ? fullName.slice(slashIdx + 1) : fullName;
+        const isRegularFile = typeFlag === "0" || typeFlag === "\0" || typeFlag === "";
+
+        if (isRegularFile && relPath) {
+          if (/\.(?:pt|pth|pkl|pickle|ckpt)$/i.test(relPath)) {
+            binaryPickleArtifacts.push(relPath);
+          }
+          if (size > 0 && size <= MAX_FILE_BYTES && isInspectableSourceFile(relPath) && candidateFiles.size < 45) {
+            currentRelPath = relPath;
+            currentChunks = [];
+          } else {
+            currentRelPath = null;
+            currentChunks = null;
+          }
+        } else {
+          currentRelPath = null;
+          currentChunks = null;
+        }
+
+        remainingData = size;
+        remainingPad = (512 - (size % 512)) % 512;
+        mode = remainingData > 0 ? "DATA" : remainingPad > 0 ? "PAD" : "HEADER";
+      } else if (mode === "DATA") {
+        const take = Math.min(remainingData, chunk.length - offset);
+        if (currentChunks) {
+          currentChunks.push(Buffer.from(chunk.subarray(offset, offset + take)));
+        }
+        offset += take;
+        remainingData -= take;
+        if (remainingData === 0) {
+          if (currentRelPath && currentChunks) {
+            candidateFiles.set(currentRelPath, Buffer.concat(currentChunks).toString("utf8"));
+          }
+          currentRelPath = null;
+          currentChunks = null;
+          mode = remainingPad > 0 ? "PAD" : "HEADER";
+        }
+      } else {
+        const take = Math.min(remainingPad, chunk.length - offset);
+        offset += take;
+        remainingPad -= take;
+        if (remainingPad === 0) mode = "HEADER";
+      }
+    }
+  }
+
+  const gunzip = createGunzip();
+  const gunzipDone = new Promise((resolve) => {
+    gunzip.on("data", (d) => processDecompressedChunk(d));
+    gunzip.on("end", () => resolve());
+    gunzip.on("error", () => resolve());
+  });
+
+  let compressedBytes = 0;
+  const reader = resp.body.getReader();
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      compressedBytes += value.byteLength;
+      if (compressedBytes > maxCompressedBytes) {
+        truncatedArchive = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      gunzip.write(Buffer.from(value));
+    }
+  } catch {
+    truncatedArchive = true;
+  } finally {
+    gunzip.end();
+    await gunzipDone;
+  }
+
+  const prioritizedPaths = prioritizeCandidatePaths([...candidateFiles.keys()]).slice(0, MAX_FILES_TO_SCAN);
+  const files = prioritizedPaths.map((p) => ({ path: p, content: candidateFiles.get(p) }));
+  return {
+    ok: true,
+    files,
+    binaryPickleArtifacts,
+    truncatedArchive,
+    sourceMode: "GITHUB_CODELOAD_TARBALL",
+  };
+}
+
 /**
  * Scans either a public GitHub repository URL or a public HTTPS MCP server URL.
  */
 export async function scanPublicRepoOrExtensionUrl(
   targetUrl,
-  { veritasBaseUrl = DEFAULT_VERITAS_API_BASE, fetchImpl = fetch, timeoutMs = 18000 } = {}
+  { veritasBaseUrl = DEFAULT_VERITAS_API_BASE, fetchImpl = fetch, timeoutMs = 20000 } = {}
 ) {
   const gh = parseGitHubRepoUrl(targetUrl);
   const controller = new AbortController();
@@ -310,15 +462,66 @@ export async function scanPublicRepoOrExtensionUrl(
         Accept: "application/vnd.github+json",
         "User-Agent": "ProofMarket-VERITAS-RepoScanner/0.1",
       };
+      const ghToken = String(process.env.GITHUB_TOKEN || "").trim();
+      if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
+
       const repoResp = await fetchImpl(`https://api.github.com/repos/${gh.owner}/${gh.repo}`, {
         headers,
         signal: controller.signal,
       });
+
+      if (repoResp.status === 404) {
+        return {
+          ok: false,
+          status: 404,
+          error: "GITHUB_REPO_NOT_FOUND",
+          reason: `GitHub repository not found: ${gh.canonicalUrl}.`,
+        };
+      }
+
+      // Rate-limited (HTTP 403/429 on shared cloud IPs): seamlessly switch to codeload tarball stream!
+      if (!repoResp.ok && (repoResp.status === 403 || repoResp.status === 429)) {
+        const tarResult = await fetchGitHubViaCodeloadTarball(gh, {
+          fetchImpl,
+          signal: controller.signal,
+        });
+        if (!tarResult.ok) {
+          return {
+            ok: false,
+            status: tarResult.status === 404 ? 404 : 502,
+            error: tarResult.status === 404 ? "GITHUB_REPO_NOT_FOUND" : "GITHUB_API_ERROR",
+            reason: `GitHub API rate-limited (HTTP ${repoResp.status}) and codeload fallback returned HTTP ${tarResult.status} for ${gh.canonicalUrl}.`,
+          };
+        }
+        const inferredLang = tarResult.files.some((f) => /\.py$/i.test(f.path))
+          ? "Python"
+          : tarResult.files.some((f) => /\.(?:js|ts|mjs)$/i.test(f.path))
+            ? "JavaScript"
+            : null;
+        const report = scanRepositoryFiles(tarResult.files, {
+          fullName: `${gh.owner}/${gh.repo}`,
+          language: inferredLang,
+          binaryPickleArtifacts: tarResult.binaryPickleArtifacts,
+        });
+        return {
+          ...report,
+          targetType: "GITHUB_REPOSITORY",
+          targetUrl: gh.canonicalUrl,
+          defaultBranch: "HEAD",
+          fetchMode: tarResult.sourceMode,
+          scannedAt: new Date().toISOString(),
+          claimOrPublishCta:
+            report.verdict !== "DO_NOT_DOWNLOAD"
+              ? `/create-store?claim=${encodeURIComponent(gh.repo.toLowerCase())}`
+              : null,
+        };
+      }
+
       if (!repoResp.ok) {
         return {
           ok: false,
-          status: repoResp.status === 404 ? 404 : 502,
-          error: repoResp.status === 404 ? "GITHUB_REPO_NOT_FOUND" : "GITHUB_API_ERROR",
+          status: 502,
+          error: "GITHUB_API_ERROR",
           reason: `GitHub API returned HTTP ${repoResp.status} for ${gh.canonicalUrl}.`,
         };
       }
@@ -331,6 +534,7 @@ export async function scanPublicRepoOrExtensionUrl(
       );
       let candidatePaths = [];
       let binaryPickleArtifacts = [];
+      let files = [];
       if (treeResp.ok) {
         const treeJson = await treeResp.json();
         const allBlobs = (treeJson.tree || []).filter((item) => item.type === "blob");
@@ -340,37 +544,39 @@ export async function scanPublicRepoOrExtensionUrl(
         const blobs = allBlobs.filter(
           (item) => (item.size ?? 0) <= MAX_FILE_BYTES && isInspectableSourceFile(item.path)
         );
-        const prioritized = blobs.sort((a, b) => {
-          const aBase = a.path.split("/").pop().toLowerCase();
-          const bBase = b.path.split("/").pop().toLowerCase();
-          const aPrio = PRIORITY_NAMES.has(aBase) ? 0 : a.path.includes("/") ? 2 : 1;
-          const bPrio = PRIORITY_NAMES.has(bBase) ? 0 : b.path.includes("/") ? 2 : 1;
-          return aPrio - bPrio || a.path.localeCompare(b.path);
-        });
-        candidatePaths = prioritized.slice(0, MAX_FILES_TO_SCAN).map((b) => b.path);
-      }
+        candidatePaths = prioritizeCandidatePaths(blobs.map((b) => b.path)).slice(0, MAX_FILES_TO_SCAN);
 
-      const fetched = await Promise.all(
-        candidatePaths.map(async (filePath) => {
-          const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
-          const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(defaultBranch)}/${encodedPath}`;
-          try {
-            const fResp = await fetchImpl(rawUrl, {
-              headers: { "User-Agent": headers["User-Agent"] },
-              signal: controller.signal,
-            });
-            if (!fResp.ok) return null;
-            const text = await fResp.text();
-            if (Buffer.byteLength(text, "utf8") <= MAX_FILE_BYTES) {
-              return { path: filePath, content: text };
+        const fetched = await Promise.all(
+          candidatePaths.map(async (filePath) => {
+            const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
+            const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(defaultBranch)}/${encodedPath}`;
+            try {
+              const fResp = await fetchImpl(rawUrl, {
+                headers: { "User-Agent": headers["User-Agent"] },
+                signal: controller.signal,
+              });
+              if (!fResp.ok) return null;
+              const text = await fResp.text();
+              if (Buffer.byteLength(text, "utf8") <= MAX_FILE_BYTES) {
+                return { path: filePath, content: text };
+              }
+              return null;
+            } catch {
+              return null;
             }
-            return null;
-          } catch {
-            return null;
-          }
-        })
-      );
-      const files = fetched.filter(Boolean);
+          })
+        );
+        files = fetched.filter(Boolean);
+      } else if (treeResp.status === 403 || treeResp.status === 429) {
+        const tarResult = await fetchGitHubViaCodeloadTarball(gh, {
+          fetchImpl,
+          signal: controller.signal,
+        });
+        if (tarResult.ok) {
+          files = tarResult.files;
+          binaryPickleArtifacts = tarResult.binaryPickleArtifacts;
+        }
+      }
 
       const report = scanRepositoryFiles(files, {
         fullName: repoJson.full_name,
