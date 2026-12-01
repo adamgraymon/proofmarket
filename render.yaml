@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: proofmarket
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: VERITAS_API_BASE
+        value: https://own-adam.onrender.com
+      - key: NODE_ENV
+        value: production

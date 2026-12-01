@@ -1,0 +1,80 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
+import { createProofMarketServer } from "../src/server.js";
+
+test("ProofMarket Red Team 18/18: proves 100% functional promise coverage and canonical SHA-256", async () => {
+  const scorecard = await runProofMarketRedTeamBenchmark();
+  assert.equal(scorecard.summary.totalScenarios, 18);
+  const failed = scorecard.scenarios.filter((s) => !s.passed);
+  assert.deepEqual(failed, [], `Failed scenarios: ${failed.map((f) => `${f.id}(${f.detail})`).join(", ")}`);
+  assert.equal(scorecard.ok, true);
+  assert.equal(scorecard.summary.functionalPromiseCoverage.coveragePct, 100);
+  assert.equal(scorecard.privacyGuarantee.holdsVeritasPrivateKey, false);
+
+  const { ok, executedAt, durationMs, scorecardSha256, ...canonical } = scorecard;
+  const recomputed = crypto.createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex");
+  assert.equal(scorecardSha256, recomputed);
+});
+
+test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP/A2A, and 403 no-resale guard", async (t) => {
+  const { server } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // 1. Health & Storefront HTML
+  const health = await fetch(`${base}/healthz`).then((r) => r.json());
+  assert.equal(health.ok, true);
+  assert.equal(health.verifiedBy, "VERITAS-8183");
+
+  const homeHtml = await fetch(`${base}/`).then((r) => r.text());
+  assert.ok(homeHtml.includes("ProofMarket"));
+
+  // 2. Official @trustgate store & per-store MCP + A2A channels
+  const storeResp = await fetch(`${base}/api/stores/trustgate`).then((r) => r.json());
+  assert.equal(storeResp.ok, true);
+  assert.equal(storeResp.store.handle, "trustgate");
+  assert.equal(storeResp.store.integritySummary.allProductsIntact, true);
+
+  const mcpList = await fetch(`${base}/s/trustgate/mcp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  }).then((r) => r.json());
+  assert.equal(mcpList.result.tools.length, 3);
+
+  const a2aSend = await fetch(`${base}/s/trustgate/a2a`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "message/send",
+      params: { message: { role: "user", parts: [{ kind: "data", data: { productId: "veritas-full-mcp-dossier" } }] } },
+    }),
+  }).then((r) => r.json());
+  assert.equal(a2aSend.result.status.state, "input-required");
+  assert.equal(a2aSend.result.artifacts[0].parts[0].data.pricingBreakdown.creatorSharePct, 91);
+
+  // 3. Hard-coded 403 block on PUBLIC_DIRECTORY_NO_RESALE checkout
+  const blocked = await fetch(`${base}/api/checkout/quote`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ handle: "external-node", productId: "x", listingType: "PUBLIC_DIRECTORY_NO_RESALE" }),
+  });
+  assert.equal(blocked.status, 403);
+  const blockedJson = await blocked.json();
+  assert.equal(blockedJson.error, "PUBLIC_DIRECTORY_NO_RESALE_BLOCKED");
+
+  // 4. Live Red Team scorecard endpoint
+  const sc = await fetch(`${base}/api/proofs/scorecard`).then((r) => r.json());
+  assert.equal(sc.ok, true);
+  assert.equal(sc.summary.passedCount, 18);
+});

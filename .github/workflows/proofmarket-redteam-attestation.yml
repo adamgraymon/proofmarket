@@ -1,0 +1,44 @@
+name: ProofMarket Red Team & Sigstore Attestation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  attestations: write
+  contents: read
+
+jobs:
+  proofmarket-redteam:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run ProofMarket Red Team & HTTP Integration Suite
+        run: npm test
+
+      - name: Generate Canonical ProofMarket Scorecard
+        run: npm run benchmark:proofmarket
+
+      - name: Attest ProofMarket Scorecard with Sigstore (OIDC)
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: proofmarket-scorecard.json
+
+      - name: Upload Scorecard Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: proofmarket-redteam-scorecard
+          path: proofmarket-scorecard.json
+          retention-days: 90

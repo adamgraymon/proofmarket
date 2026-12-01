@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProofMarket — AI-First Customizable Agent Stores (Verified by VERITAS-8183)</title>
+  <meta name="description" content="ProofMarket: customizable AI agent stores (/@handle) with mandatory VERITAS-8183 security gate, SHA-256 anti-drift, per-store MCP & A2A channels, 91% creator share in x402 USDC, and Ed25519-verified reviews." />
+  <style>
+    :root {
+      --bg: #060913;
+      --surface: #0d1424;
+      --surface-2: #131d33;
+      --border: #223154;
+      --text: #eef2ff;
+      --muted: #94a3b8;
+      --accent: #10b981;
+      --cyan: #38bdf8;
+      --amber: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at 15% 0%, #0f213d 0%, var(--bg) 48%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .nav {
+      position: sticky; top: 0; z-index: 20;
+      backdrop-filter: blur(12px);
+      background: rgba(6, 9, 19, 0.85);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.15rem; cursor: pointer; }
+    .brand-badge {
+      font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+    .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 14px; border-radius: 9px; font-size: 0.86rem; font-weight: 600; cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #10b981, #0ea5e9); color: #04101d; border: none;
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-active { border-color: var(--accent); background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
+    .container { max-width: 1160px; margin: 0 auto; padding: 26px 20px 60px; }
+    .hero {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.11), rgba(56, 189, 248, 0.08));
+      border: 1px solid var(--border); border-radius: 18px; padding: 28px; margin-bottom: 24px;
+    }
+    .hero h1 { font-size: 1.95rem; line-height: 1.2; margin-bottom: 10px; }
+    .hero p { color: var(--muted); max-width: 780px; font-size: 0.96rem; }
+    .kpi-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px; margin-top: 18px;
+    }
+    .kpi {
+      background: rgba(13, 20, 36, 0.9); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px;
+    }
+    .kpi .label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.3rem; font-weight: 800; margin-top: 4px; color: #f8fafc; }
+    .toolbar {
+      display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    .input, select, textarea {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; font-size: 0.9rem; width: 100%;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; font-weight: 700;
+      padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2);
+    }
+    .pill-green { color: #34d399; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); }
+    .pill-amber { color: #fbbf24; border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.12); }
+    .pill-red { color: #f87171; border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.12); }
+    .muted { color: var(--muted); font-size: 0.86rem; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; }
+    .codebox {
+      background: #050811; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+    }
+    .banner-legal {
+      background: rgba(245, 158, 11, 0.09); border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-size: 0.86rem; color: #fde68a;
+    }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+    .field label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    .status-box { margin-top: 12px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="brand" onclick="navigate('/')">
+      <span>ProofMarket</span>
+      <span class="brand-badge">Verified by VERITAS-8183</span>
+    </div>
+    <div class="nav-links">
+      <button class="btn" id="nav-commercial" onclick="navigate('/')">Commercial Stores</button>
+      <button class="btn" id="nav-directory" onclick="showDirectoryTab()">Public Directory (No Resale)</button>
+      <button class="btn btn-primary" id="nav-create" onclick="navigate('/create-store')">+ Open AI Store</button>
+      <button class="btn" id="nav-verify" onclick="navigate('/verify')">Verify Proofs</button>
+    </div>
+  </nav>
+
+  <main class="container" id="app">
+    <div class="hero">
+      <h1>ProofMarket — Customizable AI Agent Stores with Cryptographic Proof</h1>
+      <p>
+        Open your own customizable AI store (<code>/@handle</code>), pass the mandatory
+        <b>VERITAS-8183</b> security gate with frozen <code>SHA-256</code> anti-drift, receive instant
+        <b>MCP</b> &amp; <b>A2A</b> channels, and keep <b>91%</b> of every <code>x402</code> USDC sale.
+      </p>
+      <div class="kpi-row">
+        <div class="kpi"><div class="label">Creator Take-Home</div><div class="val">91% (0% Fixed)</div></div>
+        <div class="kpi"><div class="label">Security Gate</div><div class="val">VERITAS-8183</div></div>
+        <div class="kpi"><div class="label">Reviews Policy</div><div class="val">Ed25519 Acta Only</div></div>
+        <div class="kpi"><div class="label">Red Team Coverage</div><div class="val" id="kpi-redteam">Loading...</div></div>
+      </div>
+    </div>
+    <div id="view">Loading ProofMarket...</div>
+  </main>
+
+  <script>
+    let currentTab = "commercial";
+    let cachedStores = [];
+    let cachedDirectory = null;
+    let cachedScorecard = null;
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function navigate(path) {
+      window.history.pushState({}, "", path);
+      renderRoute();
+    }
+
+    function showDirectoryTab() {
+      currentTab = "directory";
+      if (window.location.pathname !== "/") {
+        window.history.pushState({}, "", "/");
+      }
+      renderRoute();
+    }
+
+    window.addEventListener("popstate", renderRoute);
+
+    async function loadInitialMeta() {
+      try {
+        const sc = await fetch("/api/proofs/scorecard").then((r) => r.json());
+        cachedScorecard = sc;
+        const el = document.getElementById("kpi-redteam");
+        if (el && sc?.summary) {
+          el.textContent = `${sc.summary.passedCount}/${sc.summary.totalScenarios} (${sc.summary.functionalPromiseCoverage.coveragePct}%)`;
+        }
+      } catch {}
+    }
+
+    async function renderRoute() {
+      const p = window.location.pathname;
+      if (p === "/create-store") return renderCreateStore();
+      if (p === "/verify") return renderVerifyPage();
+      if (/^\/@[a-zA-Z0-9_-]+$/.test(p)) return renderStoreDetail(p.slice(2));
+      return renderHome();
+    }
+
+    async function renderHome() {
+      const view = document.getElementById("view");
+      document.getElementById("nav-commercial").className = currentTab === "commercial" ? "btn btn-active" : "btn";
+      document.getElementById("nav-directory").className = currentTab === "directory" ? "btn btn-active" : "btn";
+
+      if (currentTab === "commercial") {
+        const data = await fetch("/api/stores").then((r) => r.json());
+        cachedStores = data.stores || [];
+        view.innerHTML = `
+          <div class="toolbar">
+            <div>
+              <h2>Commercial Verified Stores (100% Opt-In)</h2>
+              <div class="muted">Every product passed the mandatory VERITAS-8183 security gate and carries live SHA-256 anti-drift monitoring.</div>
+            </div>
+            <div style="display:flex;gap:8px;min-width:260px;">
+              <input class="input" id="searchStores" placeholder="Search stores or skills..." oninput="filterCommercialStores(this.value)" />
+            </div>
+          </div>
+          <div class="grid" id="storesGrid"></div>
+        `;
+        renderCommercialCards(cachedStores);
+      } else {
+        view.innerHTML = `<div class="muted">Loading live VERITAS-8183 Public Directory...</div>`;
+        const dir = cachedDirectory || (await fetch("/api/directory").then((r) => r.json()));
+        cachedDirectory = dir;
+        const items = dir.items || [];
+        view.innerHTML = `
+          <div class="banner-legal">
+            <b>Separation Notice (Zero Unauthorized Resale):</b> These services are direct public endpoints indexed by
+            <b>VERITAS-8183</b>. ProofMarket <b>never resells, proxies, or collects fees</b> on Public Directory listings
+            (enforced by HTTP 403 code guard). Are you the owner? Click <b>Claim &amp; Open Store</b> to opt in, or request removal anytime.
+          </div>
+          <div class="toolbar">
+            <div>
+              <h2>VERITAS Public Directory (${items.length} External Nodes · ${dir.counts?.auditedMcpServersTotal || 0} Audited MCPs)</h2>
+              <div class="muted">Live read-only feed from <code>${esc(dir.source)}</code></div>
+            </div>
+          </div>
+          <div class="grid">
+            ${items
+              .map(
+                (item) => `
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span class="pill pill-amber">PUBLIC DIRECTORY · NO RESALE</span>
+                  <span class="pill pill-green">${"★".repeat(item.starLevel || 1)} (${item.reputationScore}/100)</span>
+                </div>
+                <h3>${esc(item.name)}</h3>
+                <div class="muted mono">${esc(item.id)}</div>
+                <div class="muted">${esc(item.disclaimer)}</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px;">
+                  <a class="btn" href="${esc(item.veritasSealUrl)}" target="_blank" rel="noopener">Inspect VERITAS Seal</a>
+                  <button class="btn btn-primary" onclick="navigate('/create-store?claim=${encodeURIComponent(item.id)}')">Claim &amp; Open Store</button>
+                  <a class="btn" href="${esc(item.removalRequestUrl)}" target="_blank" rel="noopener">Request Removal</a>
+                </div>
+              </div>`
+              )
+              .join("")}
+          </div>
+        `;
+      }
+    }
+
+    function filterCommercialStores(q) {
+      const term = String(q || "").trim().toLowerCase();
+      const filtered = cachedStores.filter((s) =>
+        `${s.handle} ${s.displayName} ${s.tagline} ${(s.products || []).map((p) => p.title).join(" ")}`.toLowerCase().includes(term)
+      );
+      renderCommercialCards(filtered);
+    }
+
+    function renderCommercialCards(stores) {
+      const grid = document.getElementById("storesGrid");
+      if (!grid) return;
+      grid.innerHTML = stores
+        .map(
+          (s) => `
+        <div class="card" style="border-top: 3px solid ${esc(s.theme?.accentColor || "#10b981")};">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="pill pill-green">${esc(s.veritasSeal?.sealBadge || "VERITAS Verified")}</span>
+            <span class="pill">${s.integritySummary?.allProductsIntact ? "SHA-256 Intact" : "Drift Alert"}</span>
+          </div>
+          <h3>${esc(s.displayName)} <span class="muted mono">@${esc(s.handle)}</span></h3>
+          <p class="muted">${esc(s.tagline)}</p>
+          <div class="muted">
+            <b>${s.products.length}</b> verified product(s) ·
+            <b>${s.reviewsSummary.verifiedReviewsCount}</b> Ed25519 review(s) ·
+            Split: <b>91%</b> creator
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px;">
+            <button class="btn btn-primary" onclick="navigate('/@${esc(s.handle)}')">Open Store</button>
+            <button class="btn" onclick="copyText('${esc(s.channels.mcpEndpoint)}', this)">Copy MCP</button>
+            <button class="btn" onclick="copyText('${esc(s.channels.a2aEndpoint)}', this)">Copy A2A</button>
+          </div>
+        </div>`
+        )
+        .join("");
+    }
+
+    async function renderStoreDetail(handle) {
+      const view = document.getElementById("view");
+      const resp = await fetch(`/api/stores/${encodeURIComponent(handle)}`);
+      if (!resp.ok) {
+        view.innerHTML = `<div class="card"><h2>Store @${esc(handle)} not found</h2><button class="btn" onclick="navigate('/')">Back to ProofMarket</button></div>`;
+        return;
+      }
+      const { store } = await resp.json();
+      const accent = store.theme?.accentColor || "#10b981";
+      view.innerHTML = `
+        <div style="margin-bottom:14px;"><button class="btn" onclick="navigate('/')">← Back to Stores</button></div>
+        <div class="card" style="border-top:4px solid ${esc(accent)};margin-bottom:18px;">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center;">
+            <div>
+              <h2 style="font-size:1.55rem;">${esc(store.displayName)} <span class="muted mono">@${esc(store.handle)}</span></h2>
+              <p class="muted">${esc(store.tagline)}</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <span class="pill pill-green">${esc(store.veritasSeal?.sealBadge)}</span>
+              <span class="pill">${esc(store.vertical)}</span>
+            </div>
+          </div>
+          <div class="codebox mono">
+MCP Endpoint : POST ${esc(store.channels.mcpEndpoint)}
+A2A Endpoint : POST ${esc(store.channels.a2aEndpoint)}
+Agent Card   : GET  ${esc(store.channels.agentCardUrl)}
+Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9%)
+          </div>
+        </div>
+
+        <h3 style="margin-bottom:12px;">Verified Products (${store.products.length})</h3>
+        <div class="grid" style="margin-bottom:24px;">
+          ${store.products
+            .map(
+              (p) => `
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span class="pill ${p.integrity.intact ? "pill-green" : "pill-red"}">${esc(p.integrity.status)}</span>
+                <span class="pill">${p.priceUsdc} USDC</span>
+              </div>
+              <h4>${esc(p.title)}</h4>
+              <p class="muted">${esc(p.description)}</p>
+              <div class="muted mono">SHA-256: ${esc(p.integrity.currentSha256.slice(0, 20))}...</div>
+              <div style="margin-top:auto;padding-top:8px;">
+                <button class="btn btn-primary" onclick="requestQuote('${esc(store.handle)}','${esc(p.id)}')">Get x402 / Escrow Quote</button>
+              </div>
+            </div>`
+            )
+            .join("")}
+        </div>
+
+        <div id="quoteBox"></div>
+
+        <div class="card">
+          <h3>Cryptographically Verified Reviews (${store.verifiedReviews.length})</h3>
+          <p class="muted">Only buyers with a valid Ed25519-signed VERITAS-8183 A2A Notary Acta can leave reviews here.</p>
+          ${
+            store.verifiedReviews.length === 0
+              ? `<div class="muted">No verified reviews yet. Complete an A2A notarized deal via VERITAS-8183 to post the first cryptographic review.</div>`
+              : store.verifiedReviews
+                  .map(
+                    (r) => `<div class="status-box">
+                      <b>${"★".repeat(r.ratingOutOf5)}</b> by <span class="mono">${esc(r.buyerId)}</span> · Acta <span class="mono">${esc(r.actaId)}</span>
+                      <div class="muted">${esc(r.comment)}</div>
+                    </div>`
+                  )
+                  .join("")
+          }
+        </div>
+      `;
+    }
+
+    async function requestQuote(handle, productId) {
+      const box = document.getElementById("quoteBox");
+      const resp = await fetch("/api/checkout/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ handle, productId }),
+      });
+      const data = await resp.json();
+      box.innerHTML = `<div class="card" style="margin-bottom:20px;">
+        <h4>x402 USDC &amp; ERC-8183 Checkout Quote (${resp.ok ? "Ready" : "Blocked"})</h4>
+        <div class="codebox mono">${esc(JSON.stringify(data, null, 2))}</div>
+      </div>`;
+    }
+
+    function renderCreateStore() {
+      const params = new URLSearchParams(window.location.search);
+      const prefill = params.get("claim") || "";
+      const view = document.getElementById("view");
+      view.innerHTML = `
+        <div class="card" style="margin-bottom:18px;">
+          <h2>Step 1 — Open &amp; Customize Your AI Agent Store</h2>
+          <p class="muted">Zero fixed cost in Phase 1. You set your own prices and keep <b>91%</b> of every Base Mainnet USDC sale.</p>
+          <div class="form-grid">
+            <div class="field"><label>Store Handle (@handle)</label><input class="input" id="fHandle" value="${esc(prefill)}" placeholder="my-quant-agent" /></div>
+            <div class="field"><label>Display Name</label><input class="input" id="fName" placeholder="My Quant Agent Store" /></div>
+            <div class="field"><label>Vertical</label>
+              <select id="fVertical">
+                <option value="SECURITY_AND_AUDITING">Security &amp; Auditing</option>
+                <option value="DATA_ORACLES_AND_QUANT">Data Oracles &amp; Quant</option>
+                <option value="AGENT_SKILLS_AND_WORKFLOWS">Agent Skills &amp; Workflows</option>
+                <option value="FINOPS_AND_AI_INFRA">FinOps &amp; AI Infra</option>
+              </select>
+            </div>
+            <div class="field"><label>Accent Color</label><input class="input" id="fColor" type="color" value="#38bdf8" style="height:42px;padding:4px;" /></div>
+            <div class="field"><label>Base Mainnet USDC Payout Wallet (0x...)</label><input class="input" id="fWallet" placeholder="0x1111111111111111111111111111111111111111" /></div>
+            <div class="field"><label>Tagline</label><input class="input" id="fTagline" placeholder="Deterministic verified tools for autonomous agents." /></div>
+          </div>
+          <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:0.86rem;">
+            <input type="checkbox" id="fConsent" />
+            I explicitly accept ProofMarket Seller Terms (PROOFMARKET-SELLER-V1: 91% creator / 9% ProofMarket fee, mandatory VERITAS-8183 security audit &amp; SHA-256 anti-drift).
+          </label>
+          <div><button class="btn btn-primary" onclick="submitCreateStore()">Create Store &amp; Generate MCP/A2A Endpoints</button></div>
+          <div id="createStoreStatus"></div>
+        </div>
+
+        <div class="card">
+          <h2>Step 2 — Publish a Product through the Mandatory VERITAS-8183 Security Gate</h2>
+          <p class="muted">Every product is scanned live against VERITAS-8183 before publication. Trojans, secret exfiltration, SSRF URLs, and prompt injections are automatically rejected (HTTP 422).</p>
+          <div class="form-grid">
+            <div class="field"><label>Target Store Handle</label><input class="input" id="pHandle" placeholder="my-quant-agent" /></div>
+            <div class="field"><label>Product Title</label><input class="input" id="pTitle" placeholder="Clean JSON Schema Validator" /></div>
+            <div class="field"><label>Price (USDC)</label><input class="input" id="pPrice" type="number" step="0.01" value="0.25" /></div>
+            <div class="field"><label>Delivery Type</label>
+              <select id="pType">
+                <option value="SKILL_PACKAGE">SKILL_PACKAGE (SKILL.md)</option>
+                <option value="REMOTE_MCP_ENDPOINT">REMOTE_MCP_ENDPOINT (HTTPS)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>Description</label><input class="input" id="pDesc" placeholder="Validates JSON outputs deterministically with zero external secret access." /></div>
+          <div class="field"><label>Remote HTTPS Endpoint URL (if REMOTE_MCP_ENDPOINT)</label><input class="input" id="pUrl" placeholder="https://example.org/mcp" /></div>
+          <div class="field"><label>SKILL.md Content (if SKILL_PACKAGE)</label>
+            <textarea id="pSkill" rows="5">---
+name: sample-clean-skill
+description: Deterministic helper skill with zero shell or network calls.
+---
+# Clean Skill
+Transforms input payloads cleanly.</textarea>
+          </div>
+          <div><button class="btn btn-primary" onclick="submitPublishProduct()">Run Live VERITAS Audit &amp; Publish Product</button></div>
+          <div id="publishProductStatus"></div>
+        </div>
+      `;
+    }
+
+    async function submitCreateStore() {
+      const box = document.getElementById("createStoreStatus");
+      const resp = await fetch("/api/stores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          handle: document.getElementById("fHandle").value,
+          displayName: document.getElementById("fName").value,
+          vertical: document.getElementById("fVertical").value,
+          accentColor: document.getElementById("fColor").value,
+          payoutWalletUsdc: document.getElementById("fWallet").value,
+          tagline: document.getElementById("fTagline").value,
+          acceptMarketplaceSellerTerms: document.getElementById("fConsent").checked,
+        }),
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        document.getElementById("pHandle").value = data.store.handle;
+      }
+      box.innerHTML = `<div class="status-box mono">${esc(JSON.stringify(data, null, 2))}</div>`;
+    }
+
+    async function submitPublishProduct() {
+      const box = document.getElementById("publishProductStatus");
+      const handle = document.getElementById("pHandle").value;
+      const resp = await fetch(`/api/stores/${encodeURIComponent(handle)}/products`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: document.getElementById("pTitle").value,
+          description: document.getElementById("pDesc").value,
+          priceUsdc: Number(document.getElementById("pPrice").value),
+          deliveryType: document.getElementById("pType").value,
+          endpointUrl: document.getElementById("pUrl").value,
+          skillMarkdown: document.getElementById("pSkill").value,
+        }),
+      });
+      const data = await resp.json();
+      box.innerHTML = `<div class="status-box mono">${esc(JSON.stringify(data, null, 2))}</div>`;
+    }
+
+    async function renderVerifyPage() {
+      const view = document.getElementById("view");
+      const sc = cachedScorecard || (await fetch("/api/proofs/scorecard").then((r) => r.json()));
+      cachedScorecard = sc;
+      view.innerHTML = `
+        <div class="card" style="margin-bottom:18px;">
+          <h2>ProofMarket Red Team Scorecard — ${sc.summary.passedCount}/${sc.summary.totalScenarios} Passing (${sc.summary.functionalPromiseCoverage.coveragePct}% Promise Coverage)</h2>
+          <div class="muted mono">Scorecard SHA-256: ${esc(sc.scorecardSha256)}</div>
+          <table>
+            <thead><tr><th>Promise</th><th>Documented Invariant</th><th>Scenarios</th><th>Status</th></tr></thead>
+            <tbody>
+              ${sc.promiseCoverageMatrix
+                .map(
+                  (p) => `<tr>
+                    <td class="mono">${esc(p.promiseId)}</td>
+                    <td>${esc(p.promise)}</td>
+                    <td>${p.passedScenarios}/${p.totalScenarios}</td>
+                    <td><span class="pill pill-green">${esc(p.status)}</span></td>
+                  </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>
+          <h4 style="margin-top:14px;">Explicitly Disclosed Limitations (Not Claimed)</h4>
+          <ul style="padding-left:18px;" class="muted">
+            ${sc.knownLimitationsNotClaimed.map((l) => `<li><b>${esc(l.id)} (${esc(l.area)}):</b> ${esc(l.statement)}</li>`).join("")}
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Offline Ed25519 VERITAS Notary Acta Verifier</h3>
+          <p class="muted">Paste any VERITAS-8183 A2A Notary Acta JSON to verify its Ed25519 signature against VERITAS's public key.</p>
+          <textarea id="actaInput" rows="6" placeholder='{"actaId":"VERITAS-ACTA-...","cryptographicProof":{...}}'></textarea>
+          <div><button class="btn btn-primary" onclick="runActaVerify()">Verify Ed25519 Signature</button></div>
+          <div id="actaVerifyOutput"></div>
+        </div>
+      `;
+    }
+
+    async function runActaVerify() {
+      const out = document.getElementById("actaVerifyOutput");
+      try {
+        const acta = JSON.parse(document.getElementById("actaInput").value);
+        const resp = await fetch("/api/verify-acta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ acta }),
+        });
+        const data = await resp.json();
+        out.innerHTML = `<div class="status-box mono">${esc(JSON.stringify(data, null, 2))}</div>`;
+      } catch (err) {
+        out.innerHTML = `<div class="status-box mono">Invalid JSON: ${esc(err.message)}</div>`;
+      }
+    }
+
+    function copyText(text, btn) {
+      navigator.clipboard?.writeText(text);
+      const old = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => (btn.textContent = old), 1200);
+    }
+
+    loadInitialMeta();
+    renderRoute();
+  </script>
+</body>
+</html>

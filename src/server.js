@@ -1,0 +1,268 @@
+/**
+ * ProofMarket HTTP Server (Phase 1 — AI-First Customizable Agent Stores)
+ *
+ * Zero third-party npm dependencies (Node.js 20 built-in http/fs/crypto only).
+ * Routes:
+ * - GET  /                         -> ProofMarket Storefront SPA (2 Zones: Commercial Stores + VERITAS Public Directory)
+ * - GET  /@:handle                 -> Customizable Store Page (renders SPA with store handle)
+ * - GET  /create-store             -> 3-Step AI Store & Product Creator with Live VERITAS-8183 Pre-Audit
+ * - GET  /verify                   -> Offline Ed25519 Acta & SHA-256 Proof Verifier
+ * - GET  /api/stores               -> List commercial opt-in stores with live SHA-256 integrity
+ * - POST /api/stores               -> Create customizable store (requires explicit Seller Terms opt-in)
+ * - GET  /api/stores/:handle       -> Get single store + live integrity + MCP/A2A endpoints
+ * - POST /api/stores/:handle/products -> Publish product through Mandatory VERITAS-8183 Security Gate
+ * - POST /api/stores/:handle/reviews  -> Submit Ed25519-verified review backed by VERITAS Notary Acta
+ * - GET  /api/directory            -> Live VERITAS Public Directory (READ-ONLY, ZERO RESALE)
+ * - POST /api/checkout/quote       -> Transparent 91%/9% x402 USDC checkout quote (403 on Public Directory)
+ * - POST /api/verify-acta          -> Offline Ed25519 Notary Acta signature verification
+ * - GET  /api/proofs/scorecard     -> Live ProofMarket Red Team 100% Promise Coverage Scorecard
+ * - POST /s/:handle/mcp            -> Per-store dedicated MCP JSON-RPC 2.0 endpoint
+ * - POST /s/:handle/a2a            -> Per-store dedicated native A2A JSON-RPC 2.0 endpoint
+ * - GET  /s/:handle/.well-known/agent.json -> Per-store A2A Agent Card
+ * - GET  /healthz & /llms.txt      -> Health check & AI crawler index
+ */
+
+import fs from "node:fs/promises";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
+import { ProofMarketStoreEngine } from "./storeEngine.js";
+import {
+  DEFAULT_VERITAS_API_BASE,
+  fetchVeritasPublicDirectory,
+  verifyVeritasNotaryActaOffline,
+} from "./veritasGate.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, "..", "public");
+
+function sendJson(res, status, data, extraHeaders = {}) {
+  const body = JSON.stringify(data, null, 2);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req, maxBytes = 256 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error("Request body too large.");
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  return raw ? JSON.parse(raw) : {};
+}
+
+export async function createProofMarketServer({
+  port = Number(process.env.PORT || 3500),
+  veritasBaseUrl = process.env.VERITAS_API_BASE || DEFAULT_VERITAS_API_BASE,
+  dataFilePath = path.resolve(__dirname, "..", "data", "proofmarket-stores.json"),
+  fetchImpl = fetch,
+} = {}) {
+  const engine = new ProofMarketStoreEngine({ dataFilePath, veritasBaseUrl, fetchImpl });
+  await engine.loadFromDisk();
+
+  let indexHtmlCache = null;
+  async function getIndexHtml() {
+    if (!indexHtmlCache) {
+      indexHtmlCache = await fs.readFile(path.join(PUBLIC_DIR, "index.html"), "utf8");
+    }
+    return indexHtmlCache;
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        });
+        return res.end();
+      }
+
+      const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+      const proto = forwardedProto === "https" ? "https" : "http";
+      const baseUrl = `${proto}://${req.headers.host || `localhost:${port}`}`;
+      const url = new URL(req.url, baseUrl);
+
+      if (req.method === "GET" && url.pathname === "/healthz") {
+        return sendJson(res, 200, {
+          ok: true,
+          service: "proofmarket",
+          version: "0.1.0",
+          verifiedBy: "VERITAS-8183",
+          veritasApiBase: veritasBaseUrl,
+          commercialStoresCount: engine.stores.size,
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/llms.txt") {
+        const stores = engine.listCommercialStores({ baseUrl });
+        const txt = [
+          "# ProofMarket (v0.1.0) — Verified by VERITAS-8183",
+          "",
+          "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, Transparent 91% Creator / 9% Platform x402 USDC Settlement, and Ed25519-Verified Reviews.",
+          "",
+          "## Separation of Powers",
+          `- Independent Auditor & Notary: VERITAS-8183 (${veritasBaseUrl})`,
+          "- ProofMarket NEVER holds VERITAS-8183 private signing keys and NEVER resells Public Directory listings.",
+          "",
+          "## Public APIs & Verification",
+          `- Commercial Stores (Opt-in): GET ${baseUrl}/api/stores`,
+          `- VERITAS Public Directory (No Resale): GET ${baseUrl}/api/directory`,
+          `- ProofMarket Red Team Scorecard (100% Promise Coverage): GET ${baseUrl}/api/proofs/scorecard`,
+          `- Offline Ed25519 Acta Verifier: POST ${baseUrl}/api/verify-acta`,
+          "",
+          "## Active Verified Commercial Stores",
+          ...stores.map(
+            (s) =>
+              `- @${s.handle} (${s.displayName}) — Web: ${s.channels.storefrontUrl} · MCP: ${s.channels.mcpEndpoint} · A2A: ${s.channels.a2aEndpoint}`
+          ),
+        ].join("\n");
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end(txt);
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/proofs/scorecard") {
+        const scorecard = await runProofMarketRedTeamBenchmark();
+        return sendJson(res, 200, scorecard);
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/directory") {
+        const dir = await fetchVeritasPublicDirectory({
+          veritasBaseUrl,
+          fetchImpl,
+          forceRefresh: url.searchParams.get("refresh") === "true",
+        });
+        return sendJson(res, 200, dir);
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/stores") {
+        const vertical = url.searchParams.get("vertical") || null;
+        const query = url.searchParams.get("q") || "";
+        const stores = engine.listCommercialStores({ vertical, query, baseUrl });
+        return sendJson(res, 200, { ok: true, count: stores.length, stores });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/stores") {
+        const body = await readJsonBody(req);
+        const created = await engine.createStore(body, { baseUrl });
+        return sendJson(res, created.status, created);
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/checkout/quote") {
+        const body = await readJsonBody(req);
+        const quote = engine.createCommercialCheckoutQuote(body);
+        return sendJson(res, quote.ok ? 200 : quote.status, quote);
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/verify-acta") {
+        const body = await readJsonBody(req);
+        const acta = body?.acta || body?.notaryActa || body;
+        let expectedKey = body?.publicKeyHex || "";
+        if (!expectedKey) {
+          const dir = await fetchVeritasPublicDirectory({ veritasBaseUrl, fetchImpl });
+          expectedKey = dir.veritasEd25519PublicKeyHex || "";
+        }
+        const check = verifyVeritasNotaryActaOffline(acta, expectedKey);
+        return sendJson(res, check.valid ? 200 : 400, { ok: check.valid, ...check });
+      }
+
+      const storeProductsMatch = url.pathname.match(/^\/api\/stores\/([^/]+)\/products$/);
+      if (req.method === "POST" && storeProductsMatch) {
+        const body = await readJsonBody(req);
+        const resObj = await engine.publishProductToStore(decodeURIComponent(storeProductsMatch[1]), body, {
+          baseUrl,
+        });
+        return sendJson(res, resObj.status, resObj);
+      }
+
+      const storeReviewsMatch = url.pathname.match(/^\/api\/stores\/([^/]+)\/reviews$/);
+      if (req.method === "POST" && storeReviewsMatch) {
+        const body = await readJsonBody(req);
+        let expectedKey = body?.expectedVeritasPublicKeyHex || "";
+        if (!expectedKey) {
+          const dir = await fetchVeritasPublicDirectory({ veritasBaseUrl, fetchImpl });
+          expectedKey = dir.veritasEd25519PublicKeyHex || "";
+        }
+        const resObj = await engine.submitVerifiedReview(
+          decodeURIComponent(storeReviewsMatch[1]),
+          { ...body, expectedVeritasPublicKeyHex: expectedKey },
+          { baseUrl }
+        );
+        return sendJson(res, resObj.status, resObj);
+      }
+
+      const singleStoreMatch = url.pathname.match(/^\/api\/stores\/([^/]+)$/);
+      if (req.method === "GET" && singleStoreMatch) {
+        const store = engine.getStore(decodeURIComponent(singleStoreMatch[1]), baseUrl);
+        if (!store) return sendJson(res, 404, { ok: false, error: "STORE_NOT_FOUND" });
+        return sendJson(res, 200, { ok: true, store });
+      }
+
+      // Per-store dedicated MCP JSON-RPC 2.0: POST /s/:handle/mcp
+      const storeMcpMatch = url.pathname.match(/^\/s\/([^/]+)\/mcp\/?$/);
+      if (req.method === "POST" && storeMcpMatch) {
+        const rpc = await readJsonBody(req);
+        const resp = engine.handleStoreMcpJsonRpc(decodeURIComponent(storeMcpMatch[1]), rpc, { baseUrl });
+        return sendJson(res, 200, resp);
+      }
+
+      // Per-store dedicated A2A JSON-RPC 2.0: POST /s/:handle/a2a
+      const storeA2aMatch = url.pathname.match(/^\/s\/([^/]+)\/a2a\/?$/);
+      if (req.method === "POST" && storeA2aMatch) {
+        const rpc = await readJsonBody(req);
+        const resp = engine.handleStoreA2aJsonRpc(decodeURIComponent(storeA2aMatch[1]), rpc, { baseUrl });
+        return sendJson(res, 200, resp);
+      }
+
+      // Per-store A2A Agent Card: GET /s/:handle/.well-known/agent.json
+      const storeCardMatch = url.pathname.match(/^\/s\/([^/]+)\/\.well-known\/agent\.json$/);
+      if (req.method === "GET" && storeCardMatch) {
+        const store = engine.getStore(decodeURIComponent(storeCardMatch[1]), baseUrl);
+        if (!store) return sendJson(res, 404, { ok: false, error: "STORE_NOT_FOUND" });
+        return sendJson(res, 200, engine.buildStoreAgentCard(store, baseUrl));
+      }
+
+      // SPA routes: /, /@:handle, /create-store, /verify
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/" ||
+          url.pathname === "/create-store" ||
+          url.pathname === "/verify" ||
+          /^\/@[a-zA-Z0-9_-]+$/.test(url.pathname))
+      ) {
+        const html = await getIndexHtml();
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(html);
+      }
+
+      return sendJson(res, 404, { ok: false, error: "ROUTE_NOT_FOUND", path: url.pathname });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: "BAD_REQUEST", reason: err?.message || String(err) });
+    }
+  });
+
+  return { server, engine };
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const port = Number(process.env.PORT || 3500);
+  const { server } = await createProofMarketServer({ port });
+  server.listen(port, () => {
+    console.log(`ProofMarket v0.1.0 listening on http://localhost:${port}`);
+    console.log(`  Storefront    : http://localhost:${port}/`);
+    console.log(`  Official Shop : http://localhost:${port}/@trustgate`);
+    console.log(`  Red Team Proof: http://localhost:${port}/api/proofs/scorecard`);
+  });
+}
