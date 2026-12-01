@@ -87,10 +87,10 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   const agentCard = await fetch(`${base}/.well-known/agent.json`).then((r) => r.json());
   assert.equal(agentCard.name, "ProofMarket");
   assert.equal(agentCard.protocolVersion, "0.3.0");
-  assert.equal(agentCard.skills.length, 3);
+  assert.equal(agentCard.skills.length, 4);
 
   const sitemap = await fetch(`${base}/sitemap.xml`).then((r) => r.text());
-  assert.ok(sitemap.includes("<lastmod>") && sitemap.includes("/@trustgate"));
+  assert.ok(sitemap.includes("<lastmod>") && sitemap.includes("/@trustgate") && sitemap.includes("/translate"));
 
   const robots = await fetch(`${base}/robots.txt`).then((r) => r.text());
   assert.ok(robots.includes("OAI-SearchBot") && robots.includes("Sitemap:"));
@@ -98,4 +98,31 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   const scanUsage = await fetch(`${base}/scan`).then((r) => r.json());
   assert.equal(scanUsage.ok, true);
   assert.ok(scanUsage.example.includes("TS_JEPA"));
+
+  // 5. Cross-AI Translator UI & API + Deep VERITAS Audit Escalation
+  const translatePage = await fetch(`${base}/translate`).then((r) => r.text());
+  assert.ok(translatePage.includes("Cross-AI Translator"));
+
+  const trResp = await fetch(`${base}/api/translate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      input: JSON.stringify({
+        name: "local_checker",
+        description: "Checks local AI packages safely.",
+        inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      }),
+    }),
+  }).then((r) => r.json());
+  assert.equal(trResp.ok, true);
+  assert.ok(trResp.migratedFormats?.claudeAnthropic);
+  assert.ok(trResp.localRuntimeSnippets?.ollamaAndLmStudio);
+
+  const deepResp = await fetch(`${base}/api/deep-audit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ targetUrl: "https://github.com/Sennadir/TS_JEPA" }),
+  }).then((r) => r.json());
+  assert.equal(deepResp.ok, true);
+  assert.equal(deepResp.x402PaidDeepDossier.escrowContract, "0xd4f77bf843b3c359b233aca46d7ff6604cbd0a5e");
 });

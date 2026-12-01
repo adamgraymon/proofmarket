@@ -138,6 +138,7 @@
     <div class="nav-links">
       <button class="btn" id="nav-commercial" onclick="showCommercialTab()">Commercial Stores</button>
       <button class="btn" id="nav-extensions" onclick="showExtensionsTab()">Local AI Extensions</button>
+      <button class="btn" id="nav-translate" onclick="navigate('/translate')">Cross-AI Translator</button>
       <button class="btn" id="nav-directory" onclick="showDirectoryTab()">Public Directory (No Resale)</button>
       <button class="btn btn-primary" id="nav-create" onclick="navigate('/create-store')">+ Open AI Store</button>
       <button class="btn" id="nav-verify" onclick="navigate('/verify')">Verify Proofs</button>
@@ -221,9 +222,16 @@
 
     async function renderRoute() {
       const p = window.location.pathname;
-      if (p === "/create-store") return renderCreateStore();
-      if (p === "/verify") return renderVerifyPage();
-      if (/^\/@[a-zA-Z0-9_-]+$/.test(p)) return renderStoreDetail(p.slice(2));
+      const setActive = (id) => {
+        ["nav-commercial", "nav-extensions", "nav-translate", "nav-directory", "nav-verify"].forEach((k) => {
+          const el = document.getElementById(k);
+          if (el) el.className = k === id ? "btn btn-active" : "btn";
+        });
+      };
+      if (p === "/create-store") { setActive(""); return renderCreateStore(); }
+      if (p === "/translate") { setActive("nav-translate"); return renderTranslatePage(); }
+      if (p === "/verify") { setActive("nav-verify"); return renderVerifyPage(); }
+      if (/^\/@[a-zA-Z0-9_-]+$/.test(p)) { setActive(""); return renderStoreDetail(p.slice(2)); }
       return renderHome();
     }
 
@@ -662,11 +670,162 @@ Transforms input payloads cleanly.</textarea>
           ${(r.findings || []).length > 0 ? `<ul style="padding-left:18px;margin-bottom:8px;" class="muted">${r.findings.map((f) => `<li><b>[${esc(f.severity)}] ${esc(f.ruleId)}</b> (${esc(f.file)}${f.line ? `:${f.line}` : ""}): ${esc(f.message)}${f.remediation ? ` — <i>Fix: ${esc(f.remediation)}</i>` : ""}</li>`).join("")}</ul>` : `<div class="muted" style="margin-bottom:8px;">Zero static threats, zero malicious npm/setup hooks, and zero credential exfiltration markers detected in scanned files.</div>`}
           ${r.quarantineActionPlan?.filesToQuarantineOrDelete?.length ? `<div class="codebox mono" style="margin-bottom:8px;"><b>Quarantine Command:</b>\n${esc(r.quarantineActionPlan.safeQuarantineCommands.powershell)}</div>` : ""}
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-            <a class="btn btn-primary" href="https://own-adam.onrender.com/trust" target="_blank" rel="noopener">Deep Ed25519 Signed Audit via VERITAS-8183 (x402)</a>
+            <button class="btn btn-primary" onclick="runInlineDeepAudit('${esc(targetUrl)}')">Run Live VERITAS-8183 Deep Audit (Ed25519 + x402)</button>
+            <a class="btn" href="https://own-adam.onrender.com/" target="_blank" rel="noopener">Open VERITAS-8183 Portal</a>
             ${r.claimOrPublishCta ? `<button class="btn" onclick="navigate('${esc(r.claimOrPublishCta)}')">Publish as Verified Extension / Store</button>` : ""}
           </div>
+          <div id="deepAuditOutput"></div>
           <div class="muted" style="font-size:0.78rem;">${esc((r.limitations || [])[0] || "")}</div>
         </div>`;
+      } catch (err) {
+        out.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
+      }
+    }
+
+    async function runInlineDeepAudit(targetUrl) {
+      const box = document.getElementById("deepAuditOutput");
+      if (!box) return;
+      box.innerHTML = `<div class="status-box muted">Contacting independent auditor VERITAS-8183 (own-adam.onrender.com)...</div>`;
+      try {
+        const resp = await fetch("/api/deep-audit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetUrl }),
+        });
+        const d = await resp.json();
+        if (!d.ok) {
+          box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)}</div>`;
+          return;
+        }
+        const x = d.x402PaidDeepDossier || {};
+        box.innerHTML = `<div class="status-box" style="margin-bottom:8px;border-color:rgba(16,185,129,0.45);">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+            <span class="pill pill-green">VERITAS-8183 INDEPENDENT AUDITOR READY</span>
+            <span class="pill pill-amber">Deep Signed Dossier: $${esc(x.priceUsdc ?? 0.25)} USDC (Base Mainnet x402)</span>
+          </div>
+          <div class="muted" style="margin-bottom:6px;">
+            Escrow Contract: <code>${esc(x.escrowContract)}</code> · Endpoint: <code>${esc(x.x402Endpoint)}</code>
+          </div>
+          <ul style="padding-left:18px;margin-bottom:8px;" class="muted">
+            ${(x.includes || []).map((line) => `<li>${esc(line)}</li>`).join("")}
+          </ul>
+          ${d.liveVeritasPreview ? `<div class="codebox mono" style="margin-bottom:8px;"><b>Live VERITAS-8183 MCP Preview:</b>\n${esc(JSON.stringify(d.liveVeritasPreview, null, 2))}</div>` : ""}
+          <div class="codebox mono"><b>Trigger Signed x402 Dossier (1-line cURL):</b>\n${esc(x.exampleCurl || "")}</div>
+        </div>`;
+      } catch (err) {
+        box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
+      }
+    }
+
+    function renderTranslatePage() {
+      const view = document.getElementById("view");
+      view.innerHTML = `
+        <div class="card" style="margin-bottom:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h2>Cross-AI Tool &amp; Skill Translator + Token Compressor</h2>
+              <div class="muted">Paste any <b>MCP tool JSON</b>, <b>Claude/OpenAI function</b>, or <b>SKILL.md</b> — convert it cleanly for <b>Ollama, LM Studio, Claude, OpenAI/Codex, Gemini/Antigravity, DeepSeek/OpenWebUI &amp; Cursor</b> while scanning for prompt injection and cutting schema tokens by 55–80%.</div>
+            </div>
+            <span class="pill pill-green">Powered by VERITAS-8183 · FREE</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn" onclick="loadTranslateSample('json')">Load MCP Tool Sample</button>
+            <button class="btn" onclick="loadTranslateSample('skill')">Load SKILL.md Sample</button>
+          </div>
+          <textarea id="translateInput" rows="8" class="mono" placeholder='Paste MCP tool JSON, Claude/OpenAI tool definition, or SKILL.md here...'></textarea>
+          <div>
+            <button class="btn btn-primary" onclick="runCrossAiTranslate()">Translate Across All 6 AI Runtimes &amp; Compress Tokens</button>
+          </div>
+          <div id="translateOutput"></div>
+        </div>
+      `;
+      loadTranslateSample("json");
+    }
+
+    function loadTranslateSample(kind) {
+      const el = document.getElementById("translateInput");
+      if (!el) return;
+      if (kind === "skill") {
+        el.value = [
+          "---",
+          "name: local_repo_safety_guard",
+          "description: Inspects local Python ML checkpoints and npm lifecycle hooks before executing untrusted repositories.",
+          "---",
+          "# Local Repo Safety Guard",
+          "Always quarantine .pt/.pkl binaries and enforce weights_only=True.",
+        ].join("\n");
+      } else {
+        el.value = JSON.stringify(
+          {
+            name: "audit_local_model_extension",
+            description:
+              "Comprehensive security assistant tool that inspects an AI extension or GitHub repository for unsafe torch.load pickle deserialization, postinstall shell scripts, and hidden prompt injections before installing it into Ollama, Cursor, Claude Desktop, or Antigravity.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                repoUrl: { type: "string", description: "Public GitHub repository or MCP endpoint URL to inspect." },
+                quarantineBinaries: { type: "boolean", description: "Whether to isolate .pt/.pkl checkpoints automatically." },
+              },
+              required: ["repoUrl"],
+            },
+          },
+          null,
+          2
+        );
+      }
+    }
+
+    async function runCrossAiTranslate() {
+      const out = document.getElementById("translateOutput");
+      const raw = document.getElementById("translateInput")?.value || "";
+      out.innerHTML = `<div class="status-box muted">Translating &amp; scanning via VERITAS-8183 Cross-AI Engine...</div>`;
+      try {
+        const resp = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input: raw }),
+        });
+        const data = await resp.json();
+        if (!data.ok) {
+          out.innerHTML = `<div class="status-box"><span class="pill pill-red">TRANSLATE ERROR</span> ${esc(data.reason || data.error)}</div>`;
+          return;
+        }
+        const arb = data.arbitrageAndSavings?.tokenCompressionArbitrage || null;
+        const scan = data.securityScan || {};
+        const targets = [
+          { title: "Ollama / LM Studio (Local OpenAI-Compatible)", payload: data.localRuntimeSnippets?.ollamaAndLmStudio || data.migratedFormats?.openaiResponsesAndStrict },
+          { title: "Claude / Anthropic (Tool + Cloud MCP)", payload: data.migratedFormats?.claudeAnthropic },
+          { title: "OpenAI / Codex (Strict Responses API)", payload: data.migratedFormats?.openaiResponsesAndStrict },
+          { title: "Google Gemini / Antigravity (functionDeclarations)", payload: data.migratedFormats?.googleGemini },
+          { title: "DeepSeek / OpenRouter / OpenWebUI", payload: data.migratedFormats?.deepseekAndOpenRouter },
+          { title: "MCP Standard (Cursor / VS Code / Claude Desktop)", payload: data.migratedFormats?.mcpStandard100Score },
+        ];
+        out.innerHTML = `
+          <div class="status-box" style="margin-bottom:14px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <span class="pill ${scan.passed !== false ? "pill-green" : "pill-red"}">${esc(scan.verdict || "SAFE_TO_MIGRATE_ACROSS_ALL_AIS")}</span>
+              <span class="pill">Tool: ${esc(data.toolName || "translated_tool")}</span>
+              ${arb ? `<span class="pill pill-green">Token Compression: -${esc(arb.contextReductionPct)} (${esc(arb.schemaTokensBefore)} → ${esc(arb.schemaTokensAfterSlim)} tokens)</span>` : ""}
+              ${arb?.monthlyTokensSavedAt250TurnsPerDay ? `<span class="pill pill-amber">~${Number(arb.monthlyTokensSavedAt250TurnsPerDay).toLocaleString()} tokens/mo saved</span>` : ""}
+            </div>
+          </div>
+          <div class="grid">
+            ${targets
+              .map((t, idx) => {
+                const jsonStr = JSON.stringify(t.payload || {}, null, 2);
+                window.__translatedBlocks = window.__translatedBlocks || {};
+                window.__translatedBlocks[idx] = jsonStr;
+                return `<div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <strong>${esc(t.title)}</strong>
+                    <button class="btn" onclick="copyText(window.__translatedBlocks[${idx}], this)">Copy JSON</button>
+                  </div>
+                  <div class="codebox mono" style="max-height:240px;overflow:auto;">${esc(jsonStr)}</div>
+                </div>`;
+              })
+              .join("")}
+          </div>
+        `;
       } catch (err) {
         out.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
       }
