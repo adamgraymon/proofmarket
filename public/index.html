@@ -638,7 +638,8 @@ Transforms input payloads cleanly.</textarea>
             <span class="pill ${pillCls}">${esc(r.badge || `${r.safetyGrade} (${r.safetyScore}/100 · ${r.verdict})`)}</span>
             <span class="muted mono">${esc(r.repoMetadata?.fullName || r.targetUrl)} · ${r.filesScannedCount ?? 0} files scanned · ${r.findingsCount ?? 0} finding(s)</span>
           </div>
-          ${(r.findings || []).length > 0 ? `<ul style="padding-left:18px;margin-bottom:8px;" class="muted">${r.findings.map((f) => `<li><b>[${esc(f.severity)}] ${esc(f.ruleId)}</b> (${esc(f.file)}${f.line ? `:${f.line}` : ""}): ${esc(f.message)}</li>`).join("")}</ul>` : `<div class="muted" style="margin-bottom:8px;">Zero static threats, zero malicious npm/setup hooks, and zero credential exfiltration markers detected in scanned files.</div>`}
+          ${(r.findings || []).length > 0 ? `<ul style="padding-left:18px;margin-bottom:8px;" class="muted">${r.findings.map((f) => `<li><b>[${esc(f.severity)}] ${esc(f.ruleId)}</b> (${esc(f.file)}${f.line ? `:${f.line}` : ""}): ${esc(f.message)}${f.remediation ? ` — <i>Fix: ${esc(f.remediation)}</i>` : ""}</li>`).join("")}</ul>` : `<div class="muted" style="margin-bottom:8px;">Zero static threats, zero malicious npm/setup hooks, and zero credential exfiltration markers detected in scanned files.</div>`}
+          ${r.quarantineActionPlan?.filesToQuarantineOrDelete?.length ? `<div class="codebox mono" style="margin-bottom:8px;"><b>Quarantine Command:</b>\n${esc(r.quarantineActionPlan.safeQuarantineCommands.powershell)}</div>` : ""}
           <div class="muted" style="font-size:0.78rem;">${esc((r.limitations || [])[0] || "")}</div>
         </div>`;
       } catch (err) {

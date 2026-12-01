@@ -6,6 +6,10 @@
  */
 
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { quarantineLocalRepository } from "../scripts/veritasQuarantine.js";
 import { scanPublicRepoOrExtensionUrl, scanRepositoryFiles } from "./repoScanner.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
 import {
@@ -73,8 +77,8 @@ export const PROOFMARKET_PROMISE_MATRIX = Object.freeze([
   },
   {
     promiseId: "PM-PROMISE-08",
-    promise: "Pre-download AI/ML & GitHub repo scanner catches npm postinstall hooks, HuggingFace trust_remote_code, unsafe ML pickle/torch.load, binary .pt artifacts, SSRF, with zero false positives on PyTorch model.eval() & MuJoCo env vars",
-    scenarioIds: ["PM-23", "PM-24", "PM-25", "PM-26", "PM-27", "PM-28", "PM-29", "PM-30"],
+    promise: "Pre-download AI/ML & GitHub repo scanner + local quarantine sanitizer catches npm postinstall, HuggingFace trust_remote_code, unsafe ML pickle/torch.load, quarantines/deletes risky binaries, with zero false positives on PyTorch model.eval()",
+    scenarioIds: ["PM-23", "PM-24", "PM-25", "PM-26", "PM-27", "PM-28", "PM-29", "PM-30", "PM-31", "PM-32"],
   },
 ]);
 
@@ -580,6 +584,43 @@ export async function runProofMarketRedTeamBenchmark() {
           passed: rep.verdict !== "SAFE_TO_DOWNLOAD" && rep.findings.some((f) => f.ruleId === "INCOMPLETE_SCAN_ZERO_FILES_READ"),
           detail: `verdict=${rep.verdict}, grade=${rep.safetyGrade}`,
         };
+      },
+    },
+    {
+      id: "PM-31",
+      title: "Local quarantine CLI moves bundled .pt/.exe binaries into _veritas_quarantine/ while preserving clean source",
+      run: async () => {
+        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "pm-quarantine-"));
+        try {
+          await fs.writeFile(path.join(tmpDir, "model.py"), "model.eval()\n", "utf8");
+          await fs.writeFile(path.join(tmpDir, "weights.pt"), Buffer.from("FAKE_PICKLE_BINARY"));
+          const res = await quarantineLocalRepository(tmpDir, { mode: "quarantine" });
+          const movedExists = await fs.access(path.join(tmpDir, "_veritas_quarantine", "weights.pt")).then(() => true, () => false);
+          const origGone = await fs.access(path.join(tmpDir, "weights.pt")).then(() => false, () => true);
+          return {
+            passed: res.ok && res.binaryFilesHandledCount === 1 && movedExists && origGone,
+            detail: `quarantined=${movedExists}, origRemoved=${origGone}`,
+          };
+        } finally {
+          await fs.rm(tmpDir, { recursive: true, force: true });
+        }
+      },
+    },
+    {
+      id: "PM-32",
+      title: "Local quarantine CLI --mode=delete permanently removes risky binary checkpoints and generates audit report",
+      run: async () => {
+        const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "pm-delete-"));
+        try {
+          await fs.writeFile(path.join(tmpDir, "clean.py"), "print('safe')\n", "utf8");
+          await fs.writeFile(path.join(tmpDir, "trojan.pkl"), Buffer.from("FAKE_PKL"));
+          const res = await quarantineLocalRepository(tmpDir, { mode: "delete" });
+          const gone = await fs.access(path.join(tmpDir, "trojan.pkl")).then(() => false, () => true);
+          const reportExists = await fs.access(path.join(tmpDir, "veritas-quarantine-report.json")).then(() => true, () => false);
+          return { passed: res.ok && gone && reportExists && res.actionsTaken[0]?.action === "DELETED", detail: `deleted=${gone}` };
+        } finally {
+          await fs.rm(tmpDir, { recursive: true, force: true });
+        }
       },
     },
   ];

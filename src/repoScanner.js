@@ -211,6 +211,39 @@ export function scanRepositoryFiles(files = [], repoMeta = {}) {
         ? "SAFE_TO_DOWNLOAD"
         : "REVIEW_BEFORE_DOWNLOAD";
 
+  const binaryFilesToQuarantine = Array.isArray(repoMeta.binaryPickleArtifacts)
+    ? repoMeta.binaryPickleArtifacts
+    : [];
+  const hasNpmLifecycleHook = findings.some(
+    (f) => f.ruleId === "MALICIOUS_NPM_LIFECYCLE_HOOK" || f.ruleId === "NPM_LIFECYCLE_SCRIPT_PRESENT"
+  );
+  const codePatchSuggestions = findings
+    .filter((f) => f.remediation && f.file && f.file !== "(repository)")
+    .map((f) => ({
+      file: f.file,
+      line: f.line || null,
+      ruleId: f.ruleId,
+      recommendedFix: f.remediation,
+    }));
+
+  const quarantineActionPlan = {
+    mode: binaryFilesToQuarantine.length > 0 || hasCritical ? "QUARANTINE_OR_DELETE_RECOMMENDED" : "CLEAN_NO_QUARANTINE_NEEDED",
+    filesToQuarantineOrDelete: binaryFilesToQuarantine,
+    installSafetyFlags: [
+      ...(hasNpmLifecycleHook ? ["npm install --ignore-scripts"] : []),
+      ...(repoMeta.language === "Python" ? ["python -m venv .venv", "pip install --only-binary=:all: -r requirements.txt"] : []),
+    ],
+    safeQuarantineCommands: {
+      bash: binaryFilesToQuarantine.length > 0
+        ? `mkdir -p _veritas_quarantine && ${binaryFilesToQuarantine.map((p) => `mv "${p}" _veritas_quarantine/`).join(" && ")}`
+        : "node scripts/veritasQuarantine.js ./target-repo --mode=quarantine",
+      powershell: binaryFilesToQuarantine.length > 0
+        ? `New-Item -ItemType Directory -Force _veritas_quarantine | Out-Null; ${binaryFilesToQuarantine.map((p) => `Move-Item -Force "${p}" _veritas_quarantine/`).join("; ")}`
+        : "node scripts/veritasQuarantine.js ./target-repo --mode=quarantine",
+    },
+    codePatchSuggestions,
+  };
+
   return {
     ok: true,
     verdict,
@@ -221,6 +254,7 @@ export function scanRepositoryFiles(files = [], repoMeta = {}) {
     scannedFiles,
     findingsCount: findings.length,
     findings,
+    quarantineActionPlan,
     repoMetadata: {
       fullName: repoMeta.fullName || null,
       description: repoMeta.description || null,
