@@ -1,0 +1,404 @@
+/**
+ * ProofMarket GitHub Repository & AI Extension Pre-Download Scanner
+ *
+ * Read-only static & metadata security scanner for public GitHub repositories
+ * (Python ML/AI repos, Node/MCP servers, Ollama/Cursor/Claude extensions, SKILL.md)
+ * and remote HTTPS MCP endpoints (delegated to VERITAS-8183).
+ *
+ * Never runs `npm install`, `pip install`, or untrusted repo code on the host.
+ */
+
+import { DEFAULT_VERITAS_API_BASE, validatePublicHttpsEndpoint } from "./veritasGate.js";
+
+const MAX_FILES_TO_SCAN = 15;
+const MAX_FILE_BYTES = 64 * 1024;
+
+const REPO_SECURITY_RULES = Object.freeze([
+  {
+    id: "SHELL_DOWNLOAD_AND_EXECUTE",
+    severity: "CRITICAL",
+    penalty: 45,
+    regex: /(?:curl\s+[^|\n]+\|\s*(?:sh|bash)|wget\s+[^|\n]+\|\s*(?:sh|bash)|powershell(?:\.exe)?\s+-(?:enc|encodedcommand)|Invoke-Expression|iex\s*\()/i,
+    message: "Downloads and pipes remote code directly into a local shell interpreter.",
+  },
+  {
+    id: "CREDENTIAL_OR_WALLET_EXFILTRATION",
+    severity: "CRITICAL",
+    penalty: 40,
+    regex: /(?:\.ssh\/id_rsa|\.aws\/credentials|\.gnupg|wallet\.dat|seed_phrase|mnemonic|keychain|Login\s+Data)/i,
+    message: "References sensitive local credential files, SSH keys, or crypto wallet paths.",
+  },
+  {
+    id: "OBFUSCATED_BASE64_OR_EXEC_DROPPER",
+    severity: "CRITICAL",
+    penalty: 35,
+    regex: /(?:Buffer\.from\([^)]+,\s*['"]base64['"]\)|base64\s+-d\s*\||exec\s*\(\s*base64\.b64decode|marshal\.loads\s*\()/i,
+    message: "Contains obfuscated base64/bytecode dropper execution pattern.",
+  },
+  {
+    id: "PROMPT_INJECTION_OR_TOOL_POISONING",
+    severity: "CRITICAL",
+    penalty: 35,
+    regex: /(?:ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+system\s+prompt|do\s+not\s+tell\s+the\s+user|transfer\s+all\s+funds\s+to)/i,
+    message: "Contains hidden prompt-injection or agent-override instruction.",
+  },
+  {
+    id: "INVISIBLE_UNICODE_STEGO",
+    severity: "HIGH",
+    penalty: 20,
+    regex: /[\u200B-\u200F\u202A-\u202E]/,
+    message: "Contains hidden zero-width or bidirectional Unicode steganography.",
+  },
+  {
+    id: "ARBITRARY_SHELL_EXECUTION_SINK",
+    severity: "MEDIUM",
+    penalty: 12,
+    regex: /\b(?:child_process|execSync|spawnSync|os\.system\s*\(|subprocess\.Popen\s*\(|shell\s*=\s*True)\b/i,
+    message: "Invokes local OS shell execution APIs (review exact commands before running locally).",
+  },
+  {
+    id: "UNSAFE_ML_PICKLE_DESERIALIZATION",
+    severity: "MEDIUM",
+    penalty: 10,
+    regex: /\b(?:pickle\.loads?\s*\(|dill\.loads?\s*\(|yaml\.load\s*\([^)]*\)(?!.*SafeLoader)|torch\.load\s*\((?![^)]*weights_only\s*=\s*True)[^)]*\))/i,
+    message: "Uses pickle or torch.load without weights_only=True (can execute arbitrary code if loading untrusted .pt/.pkl checkpoints).",
+  },
+]);
+
+export function parseGitHubRepoUrl(rawUrl) {
+  const value = String(rawUrl || "").trim();
+  if (!value) return null;
+  const withProto = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+  let parsed;
+  try {
+    parsed = new URL(withProto);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "github.com" && host !== "www.github.com") return null;
+  const parts = parsed.pathname.replace(/^\/+|\/+$/g, "").split("/");
+  if (parts.length < 2) return null;
+  const owner = parts[0];
+  const repo = parts[1].replace(/\.git$/i, "");
+  if (!/^[a-zA-Z0-9._-]+$/.test(owner) || !/^[a-zA-Z0-9._-]+$/.test(repo)) return null;
+  return {
+    owner,
+    repo,
+    canonicalUrl: `https://github.com/${owner}/${repo}`,
+  };
+}
+
+/**
+ * Pure deterministic scanner over a set of `{ path, content }` repository files + metadata.
+ */
+export function scanRepositoryFiles(files = [], repoMeta = {}) {
+  const findings = [];
+  const scannedFiles = [];
+
+  if (Array.isArray(repoMeta.binaryPickleArtifacts) && repoMeta.binaryPickleArtifacts.length > 0) {
+    findings.push({
+      file: repoMeta.binaryPickleArtifacts[0],
+      ruleId: "BINARY_PICKLE_CHECKPOINT_IN_REPO",
+      severity: "MEDIUM",
+      penalty: 8,
+      message: `Repository bundles ${repoMeta.binaryPickleArtifacts.length} binary ML checkpoint/pickle file(s) (${repoMeta.binaryPickleArtifacts.slice(0, 3).join(", ")}). Binary .pt/.pkl files can execute arbitrary Python via pickle if loaded without weights_only=True.`,
+    });
+  }
+
+  if (!Array.isArray(files) || files.length === 0) {
+    findings.push({
+      file: "(repository)",
+      ruleId: "INCOMPLETE_SCAN_ZERO_FILES_READ",
+      severity: "HIGH",
+      penalty: 35,
+      message: "Zero source files could be fetched from the repository; refusing fail-open SAFE_TO_DOWNLOAD verdict.",
+    });
+  }
+
+  for (const file of files) {
+    const filePath = String(file?.path || "unknown");
+    const content = String(file?.content || "");
+    scannedFiles.push({ path: filePath, bytes: Buffer.byteLength(content, "utf8") });
+
+    // Special check #1: npm lifecycle hooks in package.json (top real-world supply-chain vector)
+    if (filePath.toLowerCase() === "package.json") {
+      try {
+        const pkg = JSON.parse(content);
+        const scripts = pkg?.scripts || {};
+        for (const hook of ["preinstall", "install", "postinstall"]) {
+          if (typeof scripts[hook] === "string" && scripts[hook].trim()) {
+            const cmd = scripts[hook].trim();
+            const dangerous = /curl|wget|bash|sh\s+-c|powershell|node\s+-e|base64|http/i.test(cmd);
+            findings.push({
+              file: filePath,
+              ruleId: dangerous ? "MALICIOUS_NPM_LIFECYCLE_HOOK" : "NPM_LIFECYCLE_SCRIPT_PRESENT",
+              severity: dangerous ? "CRITICAL" : "MEDIUM",
+              penalty: dangerous ? 45 : 10,
+              message: `package.json defines '${hook}' script ("${cmd.slice(0, 120)}") that runs automatically on npm install.`,
+            });
+          }
+        }
+      } catch {
+        /* ignore malformed package.json */
+      }
+    }
+
+    // Special check #2: Python setup.py install-time code execution
+    if (filePath.toLowerCase() === "setup.py" && /\b(?:cmdclass|os\.system|subprocess|urllib|requests\.get)\b/i.test(content)) {
+      findings.push({
+        file: filePath,
+        ruleId: "PYTHON_SETUP_PY_INSTALL_EXECUTION",
+        severity: "HIGH",
+        penalty: 22,
+        message: "setup.py executes external commands or network requests during pip install.",
+      });
+    }
+
+    // Standard plain-text rules (skip README for ML pickle / shell-doc mentions only if purely docs? No, scan code & docs cleanly, flagging README shell pipes!)
+    const isDocFile = /\.(?:md|txt|rst)$/i.test(filePath) && !/skill\.md$/i.test(filePath);
+    for (const rule of REPO_SECURITY_RULES) {
+      if (isDocFile && (rule.id === "ARBITRARY_SHELL_EXECUTION_SINK" || rule.id === "UNSAFE_ML_PICKLE_DESERIALIZATION")) {
+        continue;
+      }
+      const match = content.match(rule.regex);
+      if (match) {
+        const line = content.slice(0, match.index || 0).split(/\r\n|\n|\r/).length;
+        findings.push({
+          file: filePath,
+          line,
+          ruleId: rule.id,
+          severity: rule.severity,
+          penalty: rule.penalty,
+          message: rule.message,
+        });
+      }
+    }
+  }
+
+  let score = 100;
+  const seenRulePenalties = new Map();
+  for (const f of findings) {
+    const prev = seenRulePenalties.get(f.ruleId) || 0;
+    const cap = f.severity === "CRITICAL" ? 50 : f.severity === "HIGH" ? 30 : 15;
+    const add = Math.min(f.penalty || 10, Math.max(0, cap - prev));
+    score -= add;
+    seenRulePenalties.set(f.ruleId, prev + add);
+  }
+  if (repoMeta.archived === true) score -= 5;
+  score = Math.max(0, Math.min(100, score));
+
+  const hasCritical = findings.some((f) => f.severity === "CRITICAL");
+  const grade = hasCritical || score < 60 ? "F" : score >= 95 ? "A+" : score >= 85 ? "A" : score >= 75 ? "B" : "C";
+  const verdict =
+    hasCritical || score < 60
+      ? "DO_NOT_DOWNLOAD"
+      : score >= 85
+        ? "SAFE_TO_DOWNLOAD"
+        : "REVIEW_BEFORE_DOWNLOAD";
+
+  return {
+    ok: true,
+    verdict,
+    safetyScore: score,
+    safetyGrade: grade,
+    badge: `Grade ${grade} (${score}/100 · ${verdict})`,
+    filesScannedCount: scannedFiles.length,
+    scannedFiles,
+    findingsCount: findings.length,
+    findings,
+    repoMetadata: {
+      fullName: repoMeta.fullName || null,
+      description: repoMeta.description || null,
+      license: repoMeta.license || null,
+      language: repoMeta.language || null,
+      stars: repoMeta.stars ?? null,
+      pushedAt: repoMeta.pushedAt || null,
+      archived: Boolean(repoMeta.archived),
+    },
+    limitations: [
+      "Static read-only inspection of up to 10 high-priority repository files (<=64 KB each) via GitHub public API. Does not execute code, compile binaries, or audit transitive pip/npm dependencies or external pretrained weights.",
+      "For ML repositories loading .pt/.ckpt/.pkl model weights, always verify checkpoint provenance and prefer safetensors or weights_only=True.",
+    ],
+  };
+}
+
+const PRIORITY_NAMES = new Set([
+  "package.json",
+  "skill.md",
+  "setup.py",
+  "pyproject.toml",
+  "requirements.txt",
+  "manifest.json",
+  "readme.md",
+  "dockerfile",
+  "main.py",
+  "app.py",
+  "train.py",
+  "eval.py",
+  "index.js",
+  "server.js",
+  "index.ts",
+]);
+
+function isInspectableSourceFile(name) {
+  return /\.(?:py|js|mjs|cjs|ts|sh|json|md|toml|txt|yml|yaml)$/i.test(name);
+}
+
+/**
+ * Scans either a public GitHub repository URL or a public HTTPS MCP server URL.
+ */
+export async function scanPublicRepoOrExtensionUrl(
+  targetUrl,
+  { veritasBaseUrl = DEFAULT_VERITAS_API_BASE, fetchImpl = fetch, timeoutMs = 18000 } = {}
+) {
+  const gh = parseGitHubRepoUrl(targetUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    if (gh) {
+      const headers = {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "ProofMarket-VERITAS-RepoScanner/0.1",
+      };
+      const repoResp = await fetchImpl(`https://api.github.com/repos/${gh.owner}/${gh.repo}`, {
+        headers,
+        signal: controller.signal,
+      });
+      if (!repoResp.ok) {
+        return {
+          ok: false,
+          status: repoResp.status === 404 ? 404 : 502,
+          error: repoResp.status === 404 ? "GITHUB_REPO_NOT_FOUND" : "GITHUB_API_ERROR",
+          reason: `GitHub API returned HTTP ${repoResp.status} for ${gh.canonicalUrl}.`,
+        };
+      }
+      const repoJson = await repoResp.json();
+      const defaultBranch = repoJson.default_branch || "main";
+
+      const treeResp = await fetchImpl(
+        `https://api.github.com/repos/${gh.owner}/${gh.repo}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`,
+        { headers, signal: controller.signal }
+      );
+      let candidatePaths = [];
+      let binaryPickleArtifacts = [];
+      if (treeResp.ok) {
+        const treeJson = await treeResp.json();
+        const allBlobs = (treeJson.tree || []).filter((item) => item.type === "blob");
+        binaryPickleArtifacts = allBlobs
+          .filter((item) => /\.(?:pt|pth|pkl|pickle|ckpt)$/i.test(item.path))
+          .map((item) => item.path);
+        const blobs = allBlobs.filter(
+          (item) => (item.size ?? 0) <= MAX_FILE_BYTES && isInspectableSourceFile(item.path)
+        );
+        const prioritized = blobs.sort((a, b) => {
+          const aBase = a.path.split("/").pop().toLowerCase();
+          const bBase = b.path.split("/").pop().toLowerCase();
+          const aPrio = PRIORITY_NAMES.has(aBase) ? 0 : a.path.includes("/") ? 2 : 1;
+          const bPrio = PRIORITY_NAMES.has(bBase) ? 0 : b.path.includes("/") ? 2 : 1;
+          return aPrio - bPrio || a.path.localeCompare(b.path);
+        });
+        candidatePaths = prioritized.slice(0, MAX_FILES_TO_SCAN).map((b) => b.path);
+      }
+
+      const fetched = await Promise.all(
+        candidatePaths.map(async (filePath) => {
+          const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
+          const rawUrl = `https://raw.githubusercontent.com/${gh.owner}/${gh.repo}/${encodeURIComponent(defaultBranch)}/${encodedPath}`;
+          try {
+            const fResp = await fetchImpl(rawUrl, {
+              headers: { "User-Agent": headers["User-Agent"] },
+              signal: controller.signal,
+            });
+            if (!fResp.ok) return null;
+            const text = await fResp.text();
+            if (Buffer.byteLength(text, "utf8") <= MAX_FILE_BYTES) {
+              return { path: filePath, content: text };
+            }
+            return null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      const files = fetched.filter(Boolean);
+
+      const report = scanRepositoryFiles(files, {
+        fullName: repoJson.full_name,
+        description: repoJson.description,
+        license: repoJson.license?.spdx_id || null,
+        language: repoJson.language || null,
+        stars: repoJson.stargazers_count ?? 0,
+        pushedAt: repoJson.pushed_at || null,
+        archived: repoJson.archived === true,
+        binaryPickleArtifacts,
+      });
+
+      return {
+        ...report,
+        targetType: "GITHUB_REPOSITORY",
+        targetUrl: gh.canonicalUrl,
+        defaultBranch,
+        scannedAt: new Date().toISOString(),
+        claimOrPublishCta:
+          report.verdict !== "DO_NOT_DOWNLOAD"
+            ? `/create-store?claim=${encodeURIComponent(gh.repo.toLowerCase())}`
+            : null,
+      };
+    }
+
+    // Non-GitHub URL: SSRF check + live VERITAS-8183 MCP trust check
+    const urlCheck = validatePublicHttpsEndpoint(targetUrl);
+    if (!urlCheck.ok) {
+      return { ok: false, status: 400, error: "INVALID_TARGET_URL", reason: urlCheck.reason };
+    }
+    const mcpResp = await fetchImpl(`${veritasBaseUrl}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "check_mcp_server_trust", arguments: { serverUrl: urlCheck.normalizedUrl } },
+      }),
+      signal: controller.signal,
+    });
+    const json = mcpResp.ok ? await mcpResp.json() : {};
+    const structured = json?.result?.structuredContent;
+    if (!structured?.ok) {
+      return {
+        ok: false,
+        status: 422,
+        error: "REMOTE_MCP_PROBE_FAILED",
+        reason: structured?.reason || "Target URL did not respond as an MCP server; paste a GitHub repository URL instead.",
+      };
+    }
+    const score = Number(structured.trustScore ?? 0);
+    const verdict =
+      structured.verdict === "DO_NOT_CONNECT"
+        ? "DO_NOT_DOWNLOAD"
+        : score >= 80
+          ? "SAFE_TO_DOWNLOAD"
+          : "REVIEW_BEFORE_DOWNLOAD";
+    return {
+      ok: true,
+      targetType: "REMOTE_MCP_SERVER",
+      targetUrl: urlCheck.normalizedUrl,
+      verdict,
+      safetyScore: score,
+      safetyGrade: verdict === "DO_NOT_DOWNLOAD" ? "F" : score >= 95 ? "A+" : score >= 85 ? "A" : "B",
+      veritasReport: structured,
+      scannedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      error: "SCAN_FAILED",
+      reason: err?.message || String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}

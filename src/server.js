@@ -27,6 +27,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
+import { scanPublicRepoOrExtensionUrl } from "./repoScanner.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
 import {
   DEFAULT_VERITAS_API_BASE,
@@ -121,6 +122,7 @@ export async function createProofMarketServer({
           `- Local AI Extensions Catalog (Ollama / LM Studio / Claude Desktop / Cursor / OpenWebUI / Antigravity): GET ${baseUrl}/api/extensions`,
           `- VERITAS Public Directory (No Resale): GET ${baseUrl}/api/directory`,
           `- ProofMarket Red Team Scorecard (100% Promise Coverage): GET ${baseUrl}/api/proofs/scorecard`,
+          `- Pre-Download GitHub Repo & AI Extension Scanner: POST ${baseUrl}/api/scan-repo`,
           `- Offline Ed25519 Acta Verifier: POST ${baseUrl}/api/verify-acta`,
           "",
           "## Active Verified Commercial Stores",
@@ -136,6 +138,16 @@ export async function createProofMarketServer({
       if (req.method === "GET" && url.pathname === "/api/proofs/scorecard") {
         const scorecard = await runProofMarketRedTeamBenchmark();
         return sendJson(res, 200, scorecard);
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/scan-repo") {
+        const body = await readJsonBody(req);
+        const targetUrl = body?.url || body?.repoUrl || body?.targetUrl || "";
+        const report = await scanPublicRepoOrExtensionUrl(targetUrl, {
+          veritasBaseUrl,
+          fetchImpl,
+        });
+        return sendJson(res, report.ok ? 200 : report.status || 400, report);
       }
 
       if (req.method === "GET" && url.pathname === "/api/directory") {
