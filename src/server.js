@@ -400,8 +400,8 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const port = Number(process.env.PORT || 3500);
   const { server } = await createProofMarketServer({ port });
-  server.listen(port, () => {
-    console.log(`ProofMarket v0.1.0 listening on http://localhost:${port}`);
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`ProofMarket v0.1.0 listening on http://0.0.0.0:${port}`);
     console.log(`  Storefront    : http://localhost:${port}/`);
     console.log(`  Official Shop : http://localhost:${port}/@trustgate`);
     console.log(`  Red Team Proof: http://localhost:${port}/api/proofs/scorecard`);
