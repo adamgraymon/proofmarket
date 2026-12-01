@@ -244,34 +244,21 @@ export async function createProofMarketServer({
       // Cross-AI Tool & Skill Translator + Token Compressor (delegated to VERITAS-8183 /api/orchestrator/migrate)
       if (req.method === "POST" && url.pathname === "/api/translate") {
         const body = await readJsonBody(req);
-        const rawInput = body?.input ?? body?.sourcePayload ?? body?.tool ?? body ?? {};
-        let payload = {};
+        const rawInput = body?.input ?? body?.toolOrSkill ?? body?.skillMarkdown ?? body?.sourcePayload ?? body?.tool ?? body ?? "";
+        let toolOrSkill = null;
         if (typeof rawInput === "string" && rawInput.trim()) {
           const trimmed = rawInput.trim();
           try {
             const parsed = JSON.parse(trimmed);
-            payload = parsed?.tool || parsed?.sourcePayload ? parsed : { sourcePayload: parsed };
+            toolOrSkill = parsed?.toolOrSkill || parsed?.tool || parsed?.sourcePayload || parsed;
           } catch {
-            // Treat as SKILL.md / Markdown prompt or tool spec
-            const nameMatch = trimmed.match(/^name:\s*([a-zA-Z0-9_.-]+)/m);
-            const descMatch = trimmed.match(/^description:\s*(.+)$/m);
-            payload = {
-              sourcePayload: {
-                name: (nameMatch?.[1] || "custom_local_skill").replace(/[^a-zA-Z0-9_]/g, "_"),
-                description: (descMatch?.[1] || trimmed.slice(0, 240)).trim(),
-                inputSchema: {
-                  type: "object",
-                  properties: {
-                    input: { type: "string", description: "Primary user or agent input for this skill." },
-                  },
-                  required: ["input"],
-                },
-              },
-            };
+            // Pass raw SKILL.md / Markdown string directly to VERITAS-8183 parser
+            toolOrSkill = trimmed;
           }
         } else if (rawInput && typeof rawInput === "object" && Object.keys(rawInput).length > 0) {
-          payload = rawInput.sourcePayload || rawInput.tool ? rawInput : { sourcePayload: rawInput };
+          toolOrSkill = rawInput.toolOrSkill || rawInput.sourcePayload || rawInput.tool || rawInput;
         }
+        const payload = toolOrSkill ? { toolOrSkill } : {};
 
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 12000);
@@ -309,7 +296,7 @@ export async function createProofMarketServer({
         }
 
         // Deterministic local fallback when VERITAS upstream is unreachable (e.g. offline tests)
-        const src = payload?.sourcePayload || {};
+        const src = toolOrSkill && typeof toolOrSkill === "object" ? toolOrSkill : {};
         const name = String(src.name || "custom_ai_tool").replace(/[^a-zA-Z0-9_]/g, "_");
         const description = String(src.description || "Deterministic cross-AI translated tool.").slice(0, 180);
         const schema = src.inputSchema || src.input_schema || src.parameters || {

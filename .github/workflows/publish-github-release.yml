@@ -31,7 +31,7 @@ jobs:
       - name: Run ProofMarket 32/32 Red Team & HTTP Test Suite
         run: |
           node --test test/proofMarket.test.js
-          node scripts/runProofMarketRedTeam.js --out proofmarket-scorecard.json
+          node scripts/runProofMarketRedTeam.js proofmarket-scorecard.json
 
       - name: Attest Build Provenance (Sigstore)
         uses: actions/attest-build-provenance@v2
@@ -43,17 +43,24 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          cat > release-notes.md <<'EOF'
-          ## ProofMarket — Verified by VERITAS-8183
-
-          AI-First customizable agent stores (`/@handle`), VERITAS-graded Local AI Extensions catalog (`Ollama` / `LM Studio` / `Claude Desktop` / `Cursor` / `OpenWebUI` / `Antigravity`), **Cross-AI Tool & Skill Translator + Token Compressor**, and **Zero-Install GitHub ML/AI Repo Scanner** with local quarantine CLI.
-
-          ### Highlights
-          - **Zero-Install GitHub ML/AI Repo Scanner (`/scan?url=...`):** Detects unsafe `torch.load` pickle deserialization, `.pt`/`.pkl`/`.ckpt` binaries, HuggingFace `trust_remote_code=True`, and malicious `npm postinstall` / `setup.py` hooks — with zero false positives on PyTorch `model.eval()` and zero-rate-limit `codeload.github.com` streaming fallback.
-          - **Cross-AI Tool & Skill Translator (`/translate`, `POST /api/translate`):** Converts any MCP tool JSON or `SKILL.md` across **Ollama / LM Studio**, **Claude**, **OpenAI / Codex**, **Gemini / Antigravity**, **DeepSeek / OpenWebUI**, and **Cursor MCP** with 55–80% token compression via VERITAS-8183.
-          - **Deep VERITAS-8183 Escalation (`POST /api/deep-audit`):** 1-click transition from free pre-download scan to signed Ed25519 VERITAS-8183 audit & Base Mainnet `ERC-8183` x402 USDC dossier.
-          - **32/32 ProofMarket Red Team (`100%` documented promise coverage)** attached as `proofmarket-scorecard.json` with Sigstore OIDC build provenance attestation.
-          EOF
+          node -e '
+            const fs = require("fs");
+            const notes = [
+              "## ProofMarket — Verified by VERITAS-8183",
+              "",
+              "AI-First customizable agent stores (`/@handle`), VERITAS-graded Local AI Extensions catalog (`Ollama` / `LM Studio` / `Claude Desktop` / `Cursor` / `OpenWebUI` / `Antigravity`), **Cross-AI Tool & Skill Translator + Token Compressor**, and **Zero-Install GitHub ML/AI Repo Scanner** with local quarantine CLI.",
+              "",
+              "### Highlights",
+              "- **Zero-Install GitHub ML/AI Repo Scanner (`/scan?url=...`):** Detects unsafe `torch.load` pickle deserialization, `.pt`/`.pkl`/`.ckpt` binaries, HuggingFace `trust_remote_code=True`, and malicious `npm postinstall` / `setup.py` hooks — with zero false positives on PyTorch `model.eval()` and zero-rate-limit `codeload.github.com` streaming fallback.",
+              "- **Cross-AI Tool & Skill Translator (`/translate`, `POST /api/translate`):** Converts any MCP tool JSON or `SKILL.md` across **Ollama / LM Studio**, **Claude**, **OpenAI / Codex**, **Gemini / Antigravity**, **DeepSeek / OpenWebUI**, and **Cursor MCP** with 55–80% token compression via VERITAS-8183.",
+              "- **Deep VERITAS-8183 Escalation (`POST /api/deep-audit`):** 1-click transition from free pre-download scan to signed Ed25519 VERITAS-8183 audit & Base Mainnet `ERC-8183` x402 USDC dossier.",
+              "- **32/32 ProofMarket Red Team (`100%` documented promise coverage)** attached as `proofmarket-scorecard.json` with Sigstore OIDC build provenance attestation.",
+              "",
+              "- **Live App:** https://proofmarket-z9dq.onrender.com",
+              "- **Independent Auditor (VERITAS-8183):** https://own-adam.onrender.com"
+            ].join("\n");
+            fs.writeFileSync("release-notes.md", notes);
+          '
           gh release create "$RELEASE_TAG" proofmarket-scorecard.json \
             --title "ProofMarket $RELEASE_TAG — Verified AI Stores, Local Extensions & Cross-AI Translator" \
             --notes-file release-notes.md \
