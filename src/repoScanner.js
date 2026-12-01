@@ -32,8 +32,9 @@ const REPO_SECURITY_RULES = Object.freeze([
     id: "OBFUSCATED_BASE64_OR_EXEC_DROPPER",
     severity: "CRITICAL",
     penalty: 35,
-    regex: /(?:Buffer\.from\([^)]+,\s*['"]base64['"]\)|base64\s+-d\s*\||exec\s*\(\s*base64\.b64decode|marshal\.loads\s*\()/i,
+    regex: /(?:Buffer\.from\([^)]+,\s*['"]base64['"]\)|base64\s+-d\s*\||exec\s*\(\s*base64\.b64decode|marshal\.loads\s*\(|(?<![.\w])eval\s*\(\s*(?:base64|atob|bytes|__import__))/i,
     message: "Contains obfuscated base64/bytecode dropper execution pattern.",
+    remediation: "Remove obfuscated dynamic execution and replace with plain auditable source code.",
   },
   {
     id: "PROMPT_INJECTION_OR_TOOL_POISONING",
@@ -41,6 +42,7 @@ const REPO_SECURITY_RULES = Object.freeze([
     penalty: 35,
     regex: /(?:ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+system\s+prompt|do\s+not\s+tell\s+the\s+user|transfer\s+all\s+funds\s+to)/i,
     message: "Contains hidden prompt-injection or agent-override instruction.",
+    remediation: "Strip model-override instructions from README, SKILL.md, and tool metadata.",
   },
   {
     id: "INVISIBLE_UNICODE_STEGO",
@@ -48,6 +50,15 @@ const REPO_SECURITY_RULES = Object.freeze([
     penalty: 20,
     regex: /[\u200B-\u200F\u202A-\u202E]/,
     message: "Contains hidden zero-width or bidirectional Unicode steganography.",
+    remediation: "Strip all non-printing Unicode control characters before running or indexing.",
+  },
+  {
+    id: "HUGGINGFACE_TRUST_REMOTE_CODE",
+    severity: "HIGH",
+    penalty: 22,
+    regex: /\btrust_remote_code\s*=\s*True\b/,
+    message: "Enables HuggingFace trust_remote_code=True, which downloads and executes arbitrary Python code from the model hub.",
+    remediation: "Set trust_remote_code=False or pin an audited commit revision after reviewing the model's modeling_*.py file.",
   },
   {
     id: "ARBITRARY_SHELL_EXECUTION_SINK",
@@ -55,13 +66,15 @@ const REPO_SECURITY_RULES = Object.freeze([
     penalty: 12,
     regex: /\b(?:child_process|execSync|spawnSync|os\.system\s*\(|subprocess\.Popen\s*\(|shell\s*=\s*True)\b/i,
     message: "Invokes local OS shell execution APIs (review exact commands before running locally).",
+    remediation: "Replace shell=True / os.system with explicit argument arrays and no user-controlled interpolation.",
   },
   {
     id: "UNSAFE_ML_PICKLE_DESERIALIZATION",
     severity: "MEDIUM",
     penalty: 10,
-    regex: /\b(?:pickle\.loads?\s*\(|dill\.loads?\s*\(|yaml\.load\s*\([^)]*\)(?!.*SafeLoader)|torch\.load\s*\((?![^)]*weights_only\s*=\s*True)[^)]*\))/i,
-    message: "Uses pickle or torch.load without weights_only=True (can execute arbitrary code if loading untrusted .pt/.pkl checkpoints).",
+    regex: /\b(?:pickle\.loads?\s*\(|dill\.loads?\s*\(|joblib\.load\s*\(|np\.load\s*\([^)]*allow_pickle\s*=\s*True|yaml\.load\s*\([^)]*\)(?!.*SafeLoader)|torch\.load\s*\((?![^)]*weights_only\s*=\s*True)[^)]*\))/i,
+    message: "Uses unsafe ML deserialization (torch.load without weights_only=True, pickle, joblib, or np.load allow_pickle=True).",
+    remediation: "Use torch.load(..., weights_only=True), safetensors, yaml.safe_load(), or allow_pickle=False, and delete untrusted .pt/.pkl binaries.",
   },
 ]);
 
@@ -171,6 +184,7 @@ export function scanRepositoryFiles(files = [], repoMeta = {}) {
           severity: rule.severity,
           penalty: rule.penalty,
           message: rule.message,
+          remediation: rule.remediation || null,
         });
       }
     }

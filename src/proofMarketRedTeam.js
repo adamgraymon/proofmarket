@@ -73,8 +73,8 @@ export const PROOFMARKET_PROMISE_MATRIX = Object.freeze([
   },
   {
     promiseId: "PM-PROMISE-08",
-    promise: "Pre-download GitHub repo scanner catches malicious npm postinstall hooks, unsafe ML pickle/torch.load deserialization, SSRF targets, and scores clean repos Grade A+",
-    scenarioIds: ["PM-23", "PM-24", "PM-25", "PM-26"],
+    promise: "Pre-download AI/ML & GitHub repo scanner catches npm postinstall hooks, HuggingFace trust_remote_code, unsafe ML pickle/torch.load, binary .pt artifacts, SSRF, with zero false positives on PyTorch model.eval() & MuJoCo env vars",
+    scenarioIds: ["PM-23", "PM-24", "PM-25", "PM-26", "PM-27", "PM-28", "PM-29", "PM-30"],
   },
 ]);
 
@@ -530,6 +530,56 @@ export async function runProofMarketRedTeamBenchmark() {
         const r1 = await scanPublicRepoOrExtensionUrl("http://example.org/mcp");
         const r2 = await scanPublicRepoOrExtensionUrl("https://127.0.0.1/mcp");
         return { passed: r1.ok === false && r2.ok === false && r1.error === "INVALID_TARGET_URL", detail: "ssrfBlocked=true" };
+      },
+    },
+    {
+      id: "PM-27",
+      title: "ML specialization: zero false positives on PyTorch model.eval() and benign MuJoCo/CUDA env vars (le-wm pattern)",
+      run: async () => {
+        const rep = scanRepositoryFiles([
+          {
+            path: "eval_world_model.py",
+            content: "import os, torch\nos.environ.setdefault('MUJOCO_GL', 'egl')\nmodel.eval()\nencoder.eval()\n",
+          },
+        ]);
+        return { passed: rep.verdict === "SAFE_TO_DOWNLOAD" && rep.safetyGrade === "A+" && rep.findingsCount === 0, detail: `grade=${rep.safetyGrade}, findings=${rep.findingsCount}` };
+      },
+    },
+    {
+      id: "PM-28",
+      title: "ML specialization: detects HuggingFace trust_remote_code=True RCE risk with remediation recipe",
+      run: async () => {
+        const rep = scanRepositoryFiles([
+          { path: "load_llm.py", content: "from transformers import AutoModel\nm = AutoModel.from_pretrained('org/x', trust_remote_code=True)\n" },
+        ]);
+        const f = rep.findings.find((x) => x.ruleId === "HUGGINGFACE_TRUST_REMOTE_CODE");
+        return { passed: Boolean(f && f.remediation && rep.safetyScore < 85), detail: `score=${rep.safetyScore}` };
+      },
+    },
+    {
+      id: "PM-29",
+      title: "ML specialization: detects bundled binary .pt/.pkl checkpoint artifact and np.load(allow_pickle=True)",
+      run: async () => {
+        const rep = scanRepositoryFiles(
+          [{ path: "data.py", content: "import numpy as np\narr = np.load('cache.npy', allow_pickle=True)\n" }],
+          { binaryPickleArtifacts: ["logs/epoch_5000.pt"] }
+        );
+        const ids = rep.findings.map((f) => f.ruleId);
+        return {
+          passed: ids.includes("BINARY_PICKLE_CHECKPOINT_IN_REPO") && ids.includes("UNSAFE_ML_PICKLE_DESERIALIZATION"),
+          detail: `ids=${ids.join(",")}`,
+        };
+      },
+    },
+    {
+      id: "PM-30",
+      title: "Fail-closed guard: empty / zero-file repo scan NEVER returns SAFE_TO_DOWNLOAD Grade A+",
+      run: async () => {
+        const rep = scanRepositoryFiles([]);
+        return {
+          passed: rep.verdict !== "SAFE_TO_DOWNLOAD" && rep.findings.some((f) => f.ruleId === "INCOMPLETE_SCAN_ZERO_FILES_READ"),
+          detail: `verdict=${rep.verdict}, grade=${rep.safetyGrade}`,
+        };
       },
     },
   ];

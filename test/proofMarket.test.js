@@ -4,9 +4,9 @@ import crypto from "node:crypto";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
 import { createProofMarketServer } from "../src/server.js";
 
-test("ProofMarket Red Team 26/26: proves 100% functional promise coverage and canonical SHA-256", async () => {
+test("ProofMarket Red Team 30/30: proves 100% functional promise coverage and canonical SHA-256", async () => {
   const scorecard = await runProofMarketRedTeamBenchmark();
-  assert.equal(scorecard.summary.totalScenarios, 26);
+  assert.equal(scorecard.summary.totalScenarios, 30);
   const failed = scorecard.scenarios.filter((s) => !s.passed);
   assert.deepEqual(failed, [], `Failed scenarios: ${failed.map((f) => `${f.id}(${f.detail})`).join(", ")}`);
   assert.equal(scorecard.ok, true);
@@ -82,5 +82,5 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   // 4. Live Red Team scorecard endpoint
   const sc = await fetch(`${base}/api/proofs/scorecard`).then((r) => r.json());
   assert.equal(sc.ok, true);
-  assert.equal(sc.summary.passedCount, 26);
+  assert.equal(sc.summary.passedCount, 30);
 });
