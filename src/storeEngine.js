@@ -823,7 +823,7 @@ export class ProofMarketStoreEngine {
         result: {
           protocolVersion: "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.5.0" },
+          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.6.0" },
           instructions: `${store.displayName} on ProofMarket (Verified by VERITAS-8183). Every tool exposes verified SHA-256 proofs and transparent 91%/9% x402 USDC checkout.`,
         },
       };
@@ -860,20 +860,14 @@ export class ProofMarketStoreEngine {
           {
             name: "detect_live_market_gap_alert_free",
             description:
-              "[FREE · 0 USDC · ⚡ 4-CLASS LIVE GAP RADAR (BLIND)] Scans 4 classified real-time trading radars: CLASS_A_PERP_FUNDING (Hyperliquid/dYdX v4/Kraken 8 assets), CLASS_B_OPTIONS_VOL (Deribit 30d DVOL & Futures Term Structure), CLASS_C_DEX_CEX_ARB (DeFiLlama DEX vs Kraken/Coinbase Spot), and CLASS_D_MACRO_PHYSICAL (U.S. Treasury Yield Curve + 15y EIA + SEC Form 4). Returns REAL gap magnitudes & unique liveGapId while REDACTING tickers, contracts, venues & directions until unlocked via buy_quantgap_physical_macro_snapshot ($0.05 1 gap · $0.15 5-gap key · $0.30 25-gap 24h key).",
+              "[FREE · 0 USDC · ⚡ 4 GREAT OCEANS LIVE GAP RADAR (BLIND)] Scans the 4 Great Market Oceans in real time: OCEAN_CRYPTO (Perp Funding 8 assets + Deribit 30d IV/Term + DEX vs CEX Spot), OCEAN_ENERGY (U.S. EIA 15y Spreads, Cushing OK shadow, VLCC tankers, NatGas), OCEAN_INSIDERS (SEC EDGAR Form 4 cash buys/sales), and OCEAN_MACRO (U.S. Treasury Yield Curve, TIPS, FRN & Retail). Returns REAL gap magnitudes & unique liveGapId while REDACTING identities until unlocked per-Ocean or All-Oceans ($0.05 1-gap · $0.15 5-gap key · $0.30 25-gap 24h key).",
             inputSchema: {
               type: "object",
               properties: {
-                gapClass: {
+                ocean: {
                   type: "string",
-                  enum: [
-                    "ALL",
-                    "CLASS_A_PERP_FUNDING",
-                    "CLASS_B_OPTIONS_VOL",
-                    "CLASS_C_DEX_CEX_ARB",
-                    "CLASS_D_MACRO_PHYSICAL",
-                  ],
-                  description: "Optional classification filter (defaults to ALL 4 live classes).",
+                  enum: ["ALL", "OCEAN_CRYPTO", "OCEAN_ENERGY", "OCEAN_INSIDERS", "OCEAN_MACRO"],
+                  description: "Optional Ocean filter (defaults to ALL 4 Great Oceans).",
                 },
                 refresh: { type: "boolean", description: "Optional: force fresh upstream telemetry fetch." },
               },

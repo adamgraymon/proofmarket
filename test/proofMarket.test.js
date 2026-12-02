@@ -262,15 +262,16 @@ test("QuantGap 4-Class Blind Gap Radar (Classes A, B, C, D): classifies independ
   assert.equal(all.ok, true);
   assert.equal(all.activeGapsCount, 4);
   assert.deepEqual(
-    all.blindSignals.map((s) => s.gapClass),
-    ["CLASS_A_PERP_FUNDING", "CLASS_B_OPTIONS_VOL", "CLASS_C_DEX_CEX_ARB", "CLASS_D_MACRO_PHYSICAL"]
+    all.blindSignals.map((s) => s.ocean),
+    ["OCEAN_CRYPTO", "OCEAN_ENERGY", "OCEAN_INSIDERS", "OCEAN_MACRO"]
   );
   const jsonAll = JSON.stringify(all);
-  assert.ok(!/\b(SOL|AAVE|XOM)\b/.test(jsonAll), "Must not leak any asset ticker across all 4 classes");
+  assert.ok(!/\b(SOL|AAVE|XOM)\b/.test(jsonAll), "Must not leak any asset ticker across all 4 Great Oceans");
   assert.ok(!jsonAll.includes("BTC-26MAR27"), "Must not leak Deribit contract name before payment");
   assert.ok(!jsonAll.includes("KRAKEN_SPOT"), "Must not leak CEX/DEX venue route before payment");
 
-  const onlyB = buildMultiClassBlindGapRadar({ ...inputs, filterClass: "CLASS_B_OPTIONS_VOL" });
-  assert.equal(onlyB.activeGapsCount, 1);
-  assert.equal(onlyB.blindSignals[0].gapClass, "CLASS_B_OPTIONS_VOL");
+  const onlyEnergy = buildMultiClassBlindGapRadar({ ...inputs, filterOcean: "OCEAN_ENERGY" });
+  assert.equal(onlyEnergy.activeGapsCount, 1);
+  assert.equal(onlyEnergy.blindSignals[0].ocean, "OCEAN_ENERGY");
+  assert.equal(onlyEnergy.blindSignals[0].unlockProductId, "quantgap-ocean-energy");
 });

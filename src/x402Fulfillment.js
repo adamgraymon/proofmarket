@@ -493,13 +493,31 @@ export async function buildUnlockedProductDeliverable(product, { fetchImpl = fet
     }
   }
 
+  const OCEAN_PRODUCT_MAP = {
+    "quantgap-ocean-crypto": "OCEAN_CRYPTO",
+    "quantgap-ocean-energy": "OCEAN_ENERGY",
+    "quantgap-ocean-insiders": "OCEAN_INSIDERS",
+    "quantgap-ocean-macro": "OCEAN_MACRO",
+    "quantgap-physical-macro-snapshot": "ALL",
+  };
+  const oceanScope = OCEAN_PRODUCT_MAP[product.id] || null;
+
   let realtimeOverlay = null;
-  let unlockedClassifiedMatrix = null;
-  if (product.id === "quantgap-physical-macro-snapshot") {
+  let unlockedOceans = null;
+  if (oceanScope) {
     const { fetchAllFourClassesLive } = await import("./multiClassGapRadar.js");
     const allFour = await fetchAllFourClassesLive({ quantgapDoc: upstreamPayload, fetchImpl });
-    realtimeOverlay = allFour.classAOverlay;
-    unlockedClassifiedMatrix = allFour.unlockedClassifiedMatrix;
+    if (oceanScope === "ALL") {
+      realtimeOverlay = allFour.classAOverlay;
+      unlockedOceans = allFour.unlockedOceans;
+    } else {
+      if (oceanScope === "OCEAN_CRYPTO") realtimeOverlay = allFour.classAOverlay;
+      unlockedOceans = {
+        unlockedAtUtc: allFour.unlockedOceans.unlockedAtUtc,
+        oceanScope,
+        [oceanScope]: allFour.unlockedOceans[oceanScope],
+      };
+    }
   }
 
   const cryptoGaps = realtimeOverlay ? computeMultiVenueCryptoGaps(realtimeOverlay) : [];
@@ -509,7 +527,7 @@ export async function buildUnlockedProductDeliverable(product, { fetchImpl = fet
         venuesScanned: realtimeOverlay.venuesQueried,
         assetsScannedCount: TRACKED_PERP_ASSETS.length,
         topCryptoPerpGaps: cryptoGaps,
-        note: "Exact live asset identities, venue prices & carry directions across Hyperliquid, dYdX v4 & Kraken Futures unlocked exclusively after verified USDC payment or active unique pm_pass_* key.",
+        note: "Exact live asset identities, venue prices & carry directions unlocked exclusively after verified USDC payment or active unique pm_pass_* key.",
       }
     : null;
 
@@ -520,10 +538,10 @@ export async function buildUnlockedProductDeliverable(product, { fetchImpl = fet
     unlockedAtUtc: new Date().toISOString(),
     endpointUrl: product.endpointUrl || null,
     skillMarkdown: product.skillMarkdown || null,
-    fullDataPayload: upstreamPayload,
+    ...(oceanScope === "ALL" || !oceanScope ? { fullDataPayload: upstreamPayload } : {}),
     ...(realtimeOverlay ? { liveRealtimeOverlay: realtimeOverlay } : {}),
     ...(unlockedLiveGaps ? { unlockedLiveGaps } : {}),
-    ...(unlockedClassifiedMatrix ? { unlockedClassifiedMatrix } : {}),
+    ...(unlockedOceans ? { unlockedOceans } : {}),
   };
 
   const deliverableSha256 = crypto

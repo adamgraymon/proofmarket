@@ -1,55 +1,86 @@
 /**
- * QuantGap 4-Class Live Market Gap Radar Engine (v0.5.0)
+ * QuantGap 4 Great Oceans Live Market Gap Radar Engine (v0.6.0)
  *
- * 100% commercial-safe, zero-API-key, US-accessible public feeds with 30s-60s micro-caches:
- *   - CLASS_A_PERP_FUNDING    : Hyperliquid + dYdX v4 + Kraken Futures (8 perp assets)
- *   - CLASS_B_OPTIONS_VOL     : Deribit 30d DVOL Implied Volatility + Futures Term Structure (BTC & ETH)
- *   - CLASS_C_DEX_CEX_ARB     : DeFiLlama On-Chain DEX Prices vs. Kraken Spot & Coinbase Spot (6 assets)
- *   - CLASS_D_MACRO_PHYSICAL  : U.S. Treasury FiscalData Yield Curve + U.S. EIA 15y Spreads + SEC Form 4 Insiders
+ * 100% commercial-safe, zero-API-key, US-accessible public feeds with 30s-60s micro-caches,
+ * cleanly divided into the 4 Great Market Oceans:
+ *   - OCEAN_CRYPTO   : Perp Funding & Basis (Hyperliquid / dYdX v4 / Kraken Futures, 8 assets)
+ *                      + Options 30d DVOL & Futures Term Structure (Deribit)
+ *                      + On-Chain DEX vs. Regulated CEX Spot Arbitrage (DeFiLlama / Kraken / Coinbase)
+ *   - OCEAN_ENERGY   : U.S. EIA 15y Physical Energy Spreads (Brent/WTI, RBOB/WTI), Cushing OK roof shadow,
+ *                      VLCC tankers, Gulf Coast PADD 3, Jet Fuel & underground Natural Gas
+ *   - OCEAN_INSIDERS : U.S. SEC EDGAR Form 4 (14d Open-Market Cash Buys Code P vs. Code S in AI/Defense/Energy)
+ *   - OCEAN_MACRO    : U.S. Treasury FiscalData Official Yield Curve (Bills/Notes/Bonds/TIPS/FRN)
+ *                      + U.S. Retail Gasoline 13w Pocket Relief
  *
- * Blind mode strictly redacts asset tickers, contract names, venue pairs, Long/Short directions,
- * exact prices, and SEC insider names until Base Mainnet USDC settlement or unique pm_pass_* redemption.
+ * Blind mode strictly redacts tickers, contracts, venue pairs, Long/Short directions, exact prices,
+ * and SEC insider names until Base Mainnet USDC settlement or unique pm_pass_* redemption.
  */
 
 import crypto from "node:crypto";
 import { computeMultiVenueCryptoGaps, fetchRealtimeCryptoOverlay } from "./x402Fulfillment.js";
 
-export const GAP_CLASS_CATALOG = Object.freeze({
-  CLASS_A_PERP_FUNDING: {
-    code: "CLASS_A_PERP_FUNDING",
-    shortLabel: "Class A · Perp Funding",
-    title: "Cross-Venue Perpetual Funding & Basis Arbitrage",
+export const OCEAN_CATALOG = Object.freeze({
+  OCEAN_CRYPTO: {
+    code: "OCEAN_CRYPTO",
+    alias: "CRYPTO",
+    shortLabel: "🌊 Ocean 1 · Crypto & Derivatives",
+    title: "Crypto Perp Funding, Options 30d IV/Term Structure & DEX vs. CEX Arbitrage",
     accentColor: "#a855f7",
     refreshCadenceSeconds: 30,
-    sources: ["Hyperliquid", "dYdX v4", "Kraken Futures"],
+    productId: "quantgap-ocean-crypto",
+    mcpUnlockTool: "buy_quantgap_ocean_crypto",
+    sources: ["Hyperliquid", "dYdX v4", "Kraken Futures", "Deribit DVOL/Futures", "DeFiLlama", "Kraken Spot", "Coinbase"],
   },
-  CLASS_B_OPTIONS_VOL: {
-    code: "CLASS_B_OPTIONS_VOL",
-    shortLabel: "Class B · Options IV & Term",
-    title: "30d Implied Volatility (DVOL) & Futures Term-Structure Basis",
-    accentColor: "#38bdf8",
-    refreshCadenceSeconds: 30,
-    sources: ["Deribit DVOL", "Deribit Futures Term Structure"],
-  },
-  CLASS_C_DEX_CEX_ARB: {
-    code: "CLASS_C_DEX_CEX_ARB",
-    shortLabel: "Class C · DEX vs. CEX",
-    title: "On-Chain DEX vs. Regulated CEX Spot Arbitrage",
+  OCEAN_ENERGY: {
+    code: "OCEAN_ENERGY",
+    alias: "ENERGY",
+    shortLabel: "🛢️ Ocean 2 · Physical Energy & Commodities",
+    title: "Cushing OK Storage/Shadow, VLCC Tankers, PADD 3, NatGas & 15y U.S. EIA Spreads",
     accentColor: "#10b981",
-    refreshCadenceSeconds: 30,
-    sources: ["DeFiLlama On-Chain", "Kraken Spot", "Coinbase Exchange"],
+    refreshCadenceSeconds: 60,
+    productId: "quantgap-ocean-energy",
+    mcpUnlockTool: "buy_quantgap_ocean_energy",
+    sources: ["U.S. EIA Weekly Petroleum", "U.S. EIA 15y Daily Spot", "U.S. EIA Natural Gas"],
   },
-  CLASS_D_MACRO_PHYSICAL: {
-    code: "CLASS_D_MACRO_PHYSICAL",
-    shortLabel: "Class D · Macro & Physical",
-    title: "U.S. Treasury Yield Curve, 15y EIA Energy & SEC Form 4 Insiders",
+  OCEAN_INSIDERS: {
+    code: "OCEAN_INSIDERS",
+    alias: "INSIDERS",
+    shortLabel: "🏛️ Ocean 3 · Equities & SEC Insiders",
+    title: "SEC EDGAR Form 4 Open-Market Cash Buys (Code P) vs. Sales (Code S) Clusters",
+    accentColor: "#38bdf8",
+    refreshCadenceSeconds: 60,
+    productId: "quantgap-ocean-insiders",
+    mcpUnlockTool: "buy_quantgap_ocean_insiders",
+    sources: ["U.S. SEC EDGAR Official Form 4 XML"],
+  },
+  OCEAN_MACRO: {
+    code: "OCEAN_MACRO",
+    alias: "MACRO",
+    shortLabel: "💵 Ocean 4 · Macro, Treasuries & Retail",
+    title: "U.S. Treasury Yield Curve Inversion, TIPS Inflation Proxy, FRN & Retail Pocket Relief",
     accentColor: "#f59e0b",
     refreshCadenceSeconds: 60,
-    sources: ["U.S. Treasury FiscalData", "U.S. EIA 15y", "SEC EDGAR Form 4"],
+    productId: "quantgap-ocean-macro",
+    mcpUnlockTool: "buy_quantgap_ocean_macro",
+    sources: ["U.S. Treasury FiscalData API", "U.S. EIA Retail Gasoline"],
   },
 });
 
-export const VALID_GAP_CLASSES = Object.freeze(Object.keys(GAP_CLASS_CATALOG));
+// Backwards-compatible aliases
+export const GAP_CLASS_CATALOG = OCEAN_CATALOG;
+export const VALID_OCEANS = Object.freeze(Object.keys(OCEAN_CATALOG));
+
+export function normalizeOceanFilter(raw = "ALL") {
+  const v = String(raw || "ALL").trim().toUpperCase();
+  if (!v || v === "ALL") return "ALL";
+  if (v === "CRYPTO" || v === "OCEAN_CRYPTO" || v.startsWith("CLASS_A") || v.startsWith("CLASS_B") || v.startsWith("CLASS_C")) {
+    return "OCEAN_CRYPTO";
+  }
+  if (v === "ENERGY" || v === "OCEAN_ENERGY" || v === "COMMODITIES") return "OCEAN_ENERGY";
+  if (v === "INSIDERS" || v === "OCEAN_INSIDERS" || v === "SEC" || v === "EQUITIES") return "OCEAN_INSIDERS";
+  if (v === "MACRO" || v === "OCEAN_MACRO" || v === "TREASURY" || v.startsWith("CLASS_D")) return "OCEAN_MACRO";
+  return "ALL";
+}
 
 const DEX_CEX_ASSETS = Object.freeze([
   { asset: "BTC", llamaKey: "ethereum:0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", krakenPair: "XXBTZUSD", coinbasePair: "BTC-USD" },
@@ -60,20 +91,20 @@ const DEX_CEX_ASSETS = Object.freeze([
   { asset: "AAVE", llamaKey: "ethereum:0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9", krakenPair: "AAVEUSD", coinbasePair: null },
 ]);
 
-let cacheB = null;
-let cacheBAt = 0;
-let cacheC = null;
-let cacheCAt = 0;
-let cacheDTreasury = null;
-let cacheDTreasuryAt = 0;
+let cacheOptions = null;
+let cacheOptionsAt = 0;
+let cacheDexCex = null;
+let cacheDexCexAt = 0;
+let cacheTreasury = null;
+let cacheTreasuryAt = 0;
 
 /**
- * Class B fetcher: Deribit 30d DVOL Implied Volatility + Futures Term-Structure Basis (BTC & ETH)
+ * Deribit 30d DVOL Implied Volatility + Futures Term-Structure Basis (BTC & ETH)
  */
 export async function fetchClassBOptionsVolData({ fetchImpl = fetch, forceRefresh = false } = {}) {
   const now = Date.now();
-  if (!forceRefresh && cacheB && now - cacheBAt < 30_000) {
-    return { ...cacheB, servedFromCache: true };
+  if (!forceRefresh && cacheOptions && now - cacheOptionsAt < 30_000) {
+    return { ...cacheOptions, servedFromCache: true };
   }
 
   const startTs = now - 24 * 3600 * 1000;
@@ -146,18 +177,18 @@ export async function fetchClassBOptionsVolData({ fetchImpl = fetch, forceRefres
   ]);
 
   result.futuresTermStructure.sort((a, b) => Math.abs(b.annualizedBasisAprPct) - Math.abs(a.annualizedBasisAprPct));
-  cacheB = result;
-  cacheBAt = now;
+  cacheOptions = result;
+  cacheOptionsAt = now;
   return { ...result, servedFromCache: false };
 }
 
 /**
- * Class C fetcher: DeFiLlama On-Chain DEX Prices vs. Kraken Spot & Coinbase Exchange (6 assets)
+ * DeFiLlama On-Chain DEX Prices vs. Kraken Spot & Coinbase Exchange (6 assets)
  */
 export async function fetchClassCDexCexData({ fetchImpl = fetch, forceRefresh = false } = {}) {
   const now = Date.now();
-  if (!forceRefresh && cacheC && now - cacheCAt < 30_000) {
-    return { ...cacheC, servedFromCache: true };
+  if (!forceRefresh && cacheDexCex && now - cacheDexCexAt < 30_000) {
+    return { ...cacheDexCex, servedFromCache: true };
   }
 
   const llamaKeys = DEX_CEX_ASSETS.map((a) => a.llamaKey).join(",");
@@ -202,7 +233,7 @@ export async function fetchClassCDexCexData({ fetchImpl = fetch, forceRefresh = 
     ...DEX_CEX_ASSETS.filter((a) => a.coinbasePair).map(async (a) => {
       try {
         const r = await fetchImpl(`https://api.exchange.coinbase.com/products/${a.coinbasePair}/ticker`, {
-          headers: { "User-Agent": "ProofMarket-MultiRadar/0.5" },
+          headers: { "User-Agent": "ProofMarket-Oceans/0.6" },
           signal: AbortSignal.timeout(4000),
         });
         if (!r.ok) return;
@@ -249,18 +280,18 @@ export async function fetchClassCDexCexData({ fetchImpl = fetch, forceRefresh = 
     assetsComparedCount: spreads.length,
     spreads,
   };
-  cacheC = out;
-  cacheCAt = now;
+  cacheDexCex = out;
+  cacheDexCexAt = now;
   return { ...out, servedFromCache: false };
 }
 
 /**
- * Class D Macro fetcher: U.S. Treasury FiscalData Official Average Interest Rates
+ * U.S. Treasury FiscalData Official Average Interest Rates
  */
 export async function fetchClassDTreasuryData({ fetchImpl = fetch, forceRefresh = false } = {}) {
   const now = Date.now();
-  if (!forceRefresh && cacheDTreasury && now - cacheDTreasuryAt < 10 * 60_000) {
-    return { ...cacheDTreasury, servedFromCache: true };
+  if (!forceRefresh && cacheTreasury && now - cacheTreasuryAt < 10 * 60_000) {
+    return { ...cacheTreasury, servedFromCache: true };
   }
 
   const out = {
@@ -275,7 +306,7 @@ export async function fetchClassDTreasuryData({ fetchImpl = fetch, forceRefresh 
   try {
     const r = await fetchImpl(
       "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/avg_interest_rates?sort=-record_date&page[size]=18",
-      { headers: { "User-Agent": "ProofMarket-MultiRadar/0.5" }, signal: AbortSignal.timeout(5000) }
+      { headers: { "User-Agent": "ProofMarket-Oceans/0.6" }, signal: AbortSignal.timeout(5000) }
     );
     if (r.ok) {
       const j = await r.json();
@@ -306,13 +337,13 @@ export async function fetchClassDTreasuryData({ fetchImpl = fetch, forceRefresh 
     /* non-fatal */
   }
 
-  cacheDTreasury = out;
-  cacheDTreasuryAt = now;
+  cacheTreasury = out;
+  cacheTreasuryAt = now;
   return { ...out, servedFromCache: false };
 }
 
 /**
- * Builds the 4-Class Blind Gap Radar payload (strictly zero identity/ticker/contract/direction leaks).
+ * Builds the 4 Great Oceans Blind Gap Radar payload (strictly zero identity/ticker/contract/direction leaks).
  */
 export function buildMultiClassBlindGapRadar(
   {
@@ -321,165 +352,218 @@ export function buildMultiClassBlindGapRadar(
     classBData = null,
     classCData = null,
     classDTreasury = null,
+    filterOcean = null,
     filterClass = "ALL",
     storeBaseUrl = "https://proofmarket-z9dq.onrender.com",
   } = {}
 ) {
-  const normalizedFilter = String(filterClass || "ALL").trim().toUpperCase();
-  const includeClass = (code) => normalizedFilter === "ALL" || normalizedFilter === code;
+  const normalizedFilter = normalizeOceanFilter(filterOcean || filterClass || "ALL");
+  const includeOcean = (code) => normalizedFilter === "ALL" || normalizedFilter === code;
   const blindSignals = [];
-  const classSummary = {};
+  const oceanSummary = {};
+  const t = quantgapDoc?.telemetry || {};
 
-  // --- CLASS A: Cross-Venue Perp Funding & Basis ---
-  if (includeClass("CLASS_A_PERP_FUNDING")) {
+  // =========================================================================
+  // OCEAN 1 — CRYPTO & DERIVATIVES (Perp Funding + Options IV/Term + DEX/CEX)
+  // =========================================================================
+  if (includeOcean("OCEAN_CRYPTO")) {
     const cryptoGaps = computeMultiVenueCryptoGaps(classAOverlay).filter(
       (g) => g.fundingAprDivergencePct >= 0.5 || g.markSpreadBps >= 1.5
     );
+    const dvolVals = Object.values(classBData?.dvol || {});
+    const termList = Array.isArray(classBData?.futuresTermStructure) ? classBData.futuresTermStructure : [];
+    const dexSpreads = (classCData?.spreads || []).filter((s) => s.absSpreadBps >= 1.0);
+
+    const subGaps = [];
+    let sev = "WATCH";
+    const bump = (level) => {
+      const r = { HIGH: 3, MEDIUM: 2, WATCH: 1 };
+      if ((r[level] || 0) > (r[sev] || 0)) sev = level;
+    };
+
     if (cryptoGaps.length > 0) {
       const top = cryptoGaps[0];
-      const severity =
-        top.fundingAprDivergencePct >= 10 || top.markSpreadBps >= 8
-          ? "HIGH"
-          : top.fundingAprDivergencePct >= 3 || top.markSpreadBps >= 3
-            ? "MEDIUM"
-            : "WATCH";
+      subGaps.push(`Perp Funding: ${top.fundingAprDivergencePct}% APR divergence & ${top.markSpreadBps} bps mark spread (${cryptoGaps.length}/8 active)`);
+      bump(top.fundingAprDivergencePct >= 10 || top.markSpreadBps >= 8 ? "HIGH" : top.fundingAprDivergencePct >= 3 ? "MEDIUM" : "WATCH");
+    }
+    const ivSpreadPts = dvolVals.length >= 2 ? Number(Math.abs(dvolVals[0].currentIvPct - dvolVals[1].currentIvPct).toFixed(2)) : 0;
+    const maxBasisApr = termList[0] ? Math.abs(Number(termList[0].annualizedBasisAprPct || 0)) : 0;
+    if (ivSpreadPts >= 2 || maxBasisApr >= 1.5) {
+      subGaps.push(`Options IV & Term: ${ivSpreadPts} IV pts 30d DVOL spread & ${maxBasisApr.toFixed(2)}% APR futures basis`);
+      bump(ivSpreadPts >= 10 || maxBasisApr >= 8 ? "HIGH" : "MEDIUM");
+    }
+    if (dexSpreads.length > 0) {
+      subGaps.push(`DEX vs. CEX Spot: ${dexSpreads[0].absSpreadBps} bps executable spread (${dexSpreads.length}/${classCData?.assetsComparedCount || 6} active)`);
+      bump(dexSpreads[0].absSpreadBps >= 20 ? "HIGH" : dexSpreads[0].absSpreadBps >= 7 ? "MEDIUM" : "WATCH");
+    }
+
+    if (subGaps.length > 0) {
+      const meta = OCEAN_CATALOG.OCEAN_CRYPTO;
       blindSignals.push({
-        signalId: "GAP-CLASS-A-PERP",
-        gapClass: "CLASS_A_PERP_FUNDING",
-        classLabel: GAP_CLASS_CATALOG.CLASS_A_PERP_FUNDING.shortLabel,
-        accentColor: GAP_CLASS_CATALOG.CLASS_A_PERP_FUNDING.accentColor,
-        severity,
-        detectedAtUtc: classAOverlay?.realtimeFetchedAtUtc || new Date().toISOString(),
-        activeItemsInClass: cryptoGaps.length,
-        realMagnitudePreview: `Top perp gap: ${top.fundingAprDivergencePct}% APR cross-venue funding divergence · ${top.markSpreadBps} bps mark spread (${cryptoGaps.length}/8 tracked assets active)`,
+        signalId: "GAP-OCEAN-1-CRYPTO",
+        ocean: meta.code,
+        gapClass: meta.code,
+        oceanLabel: meta.shortLabel,
+        classLabel: meta.shortLabel,
+        accentColor: meta.accentColor,
+        severity: sev,
+        detectedAtUtc: classAOverlay?.realtimeFetchedAtUtc || classBData?.fetchedAtUtc || new Date().toISOString(),
+        activeSubGapsCount: subGaps.length,
+        realMagnitudePreview: subGaps.join(" | "),
+        subGapPreviews: subGaps,
+        unlockProductId: meta.productId,
+        unlockMcpTool: meta.mcpUnlockTool,
         assetIdentity: "LOCKED_UNTIL_PAYMENT",
-        venueDirection: "LOCKED_UNTIL_PAYMENT",
+        venueAndContractDirection: "LOCKED_UNTIL_PAYMENT",
         exactPrices: "LOCKED_UNTIL_PAYMENT",
       });
-      classSummary.CLASS_A_PERP_FUNDING = { status: "GAP_DETECTED", severity, activeItems: cryptoGaps.length };
+      oceanSummary.OCEAN_CRYPTO = { status: "GAP_DETECTED", severity: sev, activeSubGaps: subGaps.length, productId: meta.productId };
     } else {
-      classSummary.CLASS_A_PERP_FUNDING = { status: "MONITORING", severity: "CALM", activeItems: 0 };
+      oceanSummary.OCEAN_CRYPTO = { status: "MONITORING", severity: "CALM", activeSubGaps: 0, productId: OCEAN_CATALOG.OCEAN_CRYPTO.productId };
     }
   }
 
-  // --- CLASS B: Options Implied Volatility (DVOL) & Futures Term-Structure Basis ---
-  if (includeClass("CLASS_B_OPTIONS_VOL")) {
-    const dvolMap = classBData?.dvol || {};
-    const dvolVals = Object.values(dvolMap);
-    const termList = Array.isArray(classBData?.futuresTermStructure) ? classBData.futuresTermStructure : [];
-    const topTerm = termList[0] || null;
-    const ivSpreadPts =
-      dvolVals.length >= 2
-        ? Number(Math.abs(dvolVals[0].currentIvPct - dvolVals[1].currentIvPct).toFixed(2))
-        : 0;
-    const maxIvShock = dvolVals.reduce((m, x) => Math.max(m, Math.abs(Number(x.change24hIvPts || 0))), 0);
-    const maxBasisApr = topTerm ? Math.abs(Number(topTerm.annualizedBasisAprPct || 0)) : 0;
+  // =========================================================================
+  // OCEAN 2 — PHYSICAL ENERGY & COMMODITIES (U.S. EIA 15y + Cushing + VLCC)
+  // =========================================================================
+  if (includeOcean("OCEAN_ENERGY")) {
+    const energy = t.physical_energy_and_tankers || {};
+    const spreads = t.verified_statistical_arbitrage_gaps || {};
+    const energyCandidates = [spreads.brent_vs_wti_spread, spreads.rbob_gasoline_vs_wti_crack].filter(
+      (x) => x && Number.isFinite(Number(x.zscore_60d))
+    );
+    const maxEnergyZ = energyCandidates.reduce((m, s) => Math.max(m, Math.abs(Number(s.zscore_60d))), 0);
+    const maxWr = energyCandidates.reduce((m, s) => Math.max(m, Number(s.reproducible_eia_15y_backtest?.win_rate_pct || 0)), 0);
 
-    if (ivSpreadPts >= 2 || maxIvShock >= 1 || maxBasisApr >= 1.5) {
-      const severity =
-        ivSpreadPts >= 10 || maxBasisApr >= 8 || maxIvShock >= 4
-          ? "HIGH"
-          : ivSpreadPts >= 5 || maxBasisApr >= 4
-            ? "MEDIUM"
-            : "WATCH";
-      const parts = [];
-      if (ivSpreadPts > 0) parts.push(`${ivSpreadPts} IV pts cross-asset 30d DVOL spread`);
-      if (maxBasisApr > 0) parts.push(`${maxBasisApr.toFixed(2)}% APR futures term-structure basis`);
-      if (maxIvShock > 0) parts.push(`${maxIvShock.toFixed(2)} pts 24h IV shock`);
+    const subGaps = [];
+    let sev = "WATCH";
+    if (maxEnergyZ >= 0.75) {
+      subGaps.push(`15y Physical Spread: |60d Z-Score| = ${maxEnergyZ.toFixed(2)}${maxWr ? ` (15y EIA Win Rate ${maxWr}%)` : ""}`);
+      if (maxEnergyZ >= 2.0) sev = "HIGH";
+      else if (maxEnergyZ >= 1.25) sev = "MEDIUM";
+    }
+    if (Number.isFinite(Number(energy.cushing_utilization_pct))) {
+      subGaps.push(`Physical Storage & Tankers: ${energy.cushing_utilization_pct}% hub utilization · 4w flow ${energy.cushing_flow_4w_mmbbl ?? "N/A"} MMbbl`);
+      if (Number(energy.cushing_utilization_pct) < 35 || Number(energy.cushing_utilization_pct) > 80) sev = "HIGH";
+      else if (sev === "WATCH") sev = "MEDIUM";
+    }
+
+    if (subGaps.length > 0) {
+      const meta = OCEAN_CATALOG.OCEAN_ENERGY;
       blindSignals.push({
-        signalId: "GAP-CLASS-B-OPTIONS-VOL",
-        gapClass: "CLASS_B_OPTIONS_VOL",
-        classLabel: GAP_CLASS_CATALOG.CLASS_B_OPTIONS_VOL.shortLabel,
-        accentColor: GAP_CLASS_CATALOG.CLASS_B_OPTIONS_VOL.accentColor,
-        severity,
-        detectedAtUtc: classBData?.fetchedAtUtc || new Date().toISOString(),
-        activeItemsInClass: termList.length + dvolVals.length,
-        realMagnitudePreview: `Vol & term gap: ${parts.join(" · ")}`,
+        signalId: "GAP-OCEAN-2-ENERGY",
+        ocean: meta.code,
+        gapClass: meta.code,
+        oceanLabel: meta.shortLabel,
+        classLabel: meta.shortLabel,
+        accentColor: meta.accentColor,
+        severity: sev,
+        detectedAtUtc: energy.eia_report_date || t.generated_at_utc || new Date().toISOString(),
+        activeSubGapsCount: subGaps.length,
+        realMagnitudePreview: subGaps.join(" | "),
+        subGapPreviews: subGaps,
+        unlockProductId: meta.productId,
+        unlockMcpTool: meta.mcpUnlockTool,
         assetIdentity: "LOCKED_UNTIL_PAYMENT",
-        exactContractAndExpiry: "LOCKED_UNTIL_PAYMENT",
-        tradeStructureDirection: "LOCKED_UNTIL_PAYMENT",
+        spreadPairAndDirection: "LOCKED_UNTIL_PAYMENT",
+        exactSpotAndVlccFlows: "LOCKED_UNTIL_PAYMENT",
       });
-      classSummary.CLASS_B_OPTIONS_VOL = { status: "GAP_DETECTED", severity, activeItems: termList.length + dvolVals.length };
+      oceanSummary.OCEAN_ENERGY = { status: "GAP_DETECTED", severity: sev, activeSubGaps: subGaps.length, productId: meta.productId };
     } else {
-      classSummary.CLASS_B_OPTIONS_VOL = { status: "MONITORING", severity: "CALM", activeItems: 0 };
+      oceanSummary.OCEAN_ENERGY = { status: "MONITORING", severity: "CALM", activeSubGaps: 0, productId: OCEAN_CATALOG.OCEAN_ENERGY.productId };
     }
   }
 
-  // --- CLASS C: On-Chain DEX vs. Regulated CEX Spot Arbitrage ---
-  if (includeClass("CLASS_C_DEX_CEX_ARB")) {
-    const dexSpreads = (classCData?.spreads || []).filter((s) => s.absSpreadBps >= 1.0);
-    if (dexSpreads.length > 0) {
-      const top = dexSpreads[0];
-      const severity = top.absSpreadBps >= 20 ? "HIGH" : top.absSpreadBps >= 7 ? "MEDIUM" : "WATCH";
+  // =========================================================================
+  // OCEAN 3 — EQUITIES & SEC EDGAR INSIDERS (Form 4 Code P vs. Code S)
+  // =========================================================================
+  if (includeOcean("OCEAN_INSIDERS")) {
+    const secList = Array.isArray(t.sec_edgar_form4_pulse_14d) ? t.sec_edgar_form4_pulse_14d : [];
+    const totalFilings = secList.reduce((acc, x) => acc + Number(x.form4_count_14d || 0), 0);
+    const cashBuyClusters = secList.filter((x) => Number(x.open_market_buys_usd_14d || 0) >= 100000).length;
+    const activeCompanies = secList.filter((x) => Number(x.form4_count_14d || 0) > 0).length;
+
+    if (totalFilings > 0) {
+      const sev = cashBuyClusters > 0 ? "HIGH" : activeCompanies >= 2 ? "MEDIUM" : "WATCH";
+      const subGaps = [
+        `${totalFilings} official SEC Form 4 filings across ${activeCompanies} tracked corporate sector(s) (14d)`,
+        cashBuyClusters > 0
+          ? `${cashBuyClusters} open-market cash insider purchase cluster(s) >= $100k detected (Code P)`
+          : "Executive transaction cluster active (Code P / Code S breakdown locked)",
+      ];
+      const meta = OCEAN_CATALOG.OCEAN_INSIDERS;
       blindSignals.push({
-        signalId: "GAP-CLASS-C-DEX-CEX",
-        gapClass: "CLASS_C_DEX_CEX_ARB",
-        classLabel: GAP_CLASS_CATALOG.CLASS_C_DEX_CEX_ARB.shortLabel,
-        accentColor: GAP_CLASS_CATALOG.CLASS_C_DEX_CEX_ARB.accentColor,
-        severity,
-        detectedAtUtc: classCData?.fetchedAtUtc || new Date().toISOString(),
-        activeItemsInClass: dexSpreads.length,
-        realMagnitudePreview: `Top DEX vs. CEX spot gap: ${top.absSpreadBps} bps executable spread (${dexSpreads.length}/${classCData?.assetsComparedCount || 6} tracked tokens diverged right now)`,
+        signalId: "GAP-OCEAN-3-INSIDERS",
+        ocean: meta.code,
+        gapClass: meta.code,
+        oceanLabel: meta.shortLabel,
+        classLabel: meta.shortLabel,
+        accentColor: meta.accentColor,
+        severity: sev,
+        detectedAtUtc: t.generated_at_utc || new Date().toISOString(),
+        activeSubGapsCount: subGaps.length,
+        realMagnitudePreview: subGaps.join(" | "),
+        subGapPreviews: subGaps,
+        unlockProductId: meta.productId,
+        unlockMcpTool: meta.mcpUnlockTool,
         assetIdentity: "LOCKED_UNTIL_PAYMENT",
-        cexAndDexRoute: "LOCKED_UNTIL_PAYMENT",
-        exactSpotPrices: "LOCKED_UNTIL_PAYMENT",
+        insiderNameAndRole: "LOCKED_UNTIL_PAYMENT",
+        exactUsdAndShareCount: "LOCKED_UNTIL_PAYMENT",
       });
-      classSummary.CLASS_C_DEX_CEX_ARB = { status: "GAP_DETECTED", severity, activeItems: dexSpreads.length };
+      oceanSummary.OCEAN_INSIDERS = { status: "GAP_DETECTED", severity: sev, activeSubGaps: subGaps.length, productId: meta.productId };
     } else {
-      classSummary.CLASS_C_DEX_CEX_ARB = { status: "MONITORING", severity: "CALM", activeItems: 0 };
+      oceanSummary.OCEAN_INSIDERS = { status: "MONITORING", severity: "CALM", activeSubGaps: 0, productId: OCEAN_CATALOG.OCEAN_INSIDERS.productId };
     }
   }
 
-  // --- CLASS D: Macro U.S. Treasury Yield Curve + 15y EIA Physical Energy + SEC Form 4 Insiders ---
-  if (includeClass("CLASS_D_MACRO_PHYSICAL")) {
-    const t = quantgapDoc?.telemetry || {};
-    const macroFindings = [];
-    let severity = "WATCH";
+  // =========================================================================
+  // OCEAN 4 — MACRO, U.S. TREASURIES & RETAIL CONSUMER
+  // =========================================================================
+  if (includeOcean("OCEAN_MACRO")) {
+    const consumer = t.physical_consumer_and_aviation || {};
+    const subGaps = [];
+    let sev = "WATCH";
 
     const ycBps = classDTreasury?.yieldCurveSpreadBps;
-    if (ycBps != null && Math.abs(ycBps) >= 15) {
+    if (ycBps != null && Math.abs(ycBps) >= 10) {
       const regime = ycBps < 0 ? "INVERTED" : "STEEPENING";
-      macroFindings.push(`U.S. Treasury curve ${regime} (${ycBps} bps)`);
-      if (Math.abs(ycBps) >= 50) severity = "HIGH";
-      else if (severity === "WATCH") severity = "MEDIUM";
+      subGaps.push(`U.S. Treasury Yield Curve ${regime}: ${ycBps} bps spread`);
+      if (Math.abs(ycBps) >= 50) sev = "HIGH";
+      else sev = "MEDIUM";
     }
     if (classDTreasury?.tipsBreakevenProxyPct != null) {
-      macroFindings.push(`TIPS implied inflation proxy ${classDTreasury.tipsBreakevenProxyPct}%`);
+      subGaps.push(`TIPS Implied Inflation Proxy: ${classDTreasury.tipsBreakevenProxyPct}%`);
+    }
+    if (classDTreasury?.frnVsNotesSpreadBps != null) {
+      subGaps.push(`Floating vs. Fixed Treasury Spread: ${classDTreasury.frnVsNotesSpreadBps} bps`);
+    }
+    if (consumer.us_retail_gasoline_chg_13w_usd != null) {
+      subGaps.push(`Retail Consumer Pocket Pulse: 13w fuel delta $${consumer.us_retail_gasoline_chg_13w_usd}/gal`);
     }
 
-    const spreads = t.verified_statistical_arbitrage_gaps || {};
-    const energyZ = [spreads.brent_vs_wti_spread, spreads.rbob_gasoline_vs_wti_crack]
-      .filter((x) => x && Number.isFinite(Number(x.zscore_60d)))
-      .reduce((m, s) => Math.max(m, Math.abs(Number(s.zscore_60d))), 0);
-    if (energyZ >= 0.75) {
-      macroFindings.push(`Physical Energy |60d Z| = ${energyZ.toFixed(2)} (15y EIA WR > 81%)`);
-      if (energyZ >= 2.0) severity = "HIGH";
-    }
-
-    const secList = Array.isArray(t.sec_edgar_form4_pulse_14d) ? t.sec_edgar_form4_pulse_14d : [];
-    const totalForm4 = secList.reduce((acc, x) => acc + Number(x.form4_count_14d || 0), 0);
-    if (totalForm4 > 0) {
-      macroFindings.push(`${totalForm4} SEC Form 4 insider filings (14d cluster)`);
-      if (secList.some((x) => Number(x.open_market_buys_usd_14d || 0) >= 100000)) severity = "HIGH";
-    }
-
-    if (macroFindings.length > 0) {
+    if (subGaps.length > 0) {
+      const meta = OCEAN_CATALOG.OCEAN_MACRO;
       blindSignals.push({
-        signalId: "GAP-CLASS-D-MACRO-PHYSICAL",
-        gapClass: "CLASS_D_MACRO_PHYSICAL",
-        classLabel: GAP_CLASS_CATALOG.CLASS_D_MACRO_PHYSICAL.shortLabel,
-        accentColor: GAP_CLASS_CATALOG.CLASS_D_MACRO_PHYSICAL.accentColor,
-        severity,
+        signalId: "GAP-OCEAN-4-MACRO",
+        ocean: meta.code,
+        gapClass: meta.code,
+        oceanLabel: meta.shortLabel,
+        classLabel: meta.shortLabel,
+        accentColor: meta.accentColor,
+        severity: sev,
         detectedAtUtc: classDTreasury?.recordDate || t.generated_at_utc || new Date().toISOString(),
-        activeItemsInClass: macroFindings.length,
-        realMagnitudePreview: macroFindings.join(" · "),
+        activeSubGapsCount: subGaps.length,
+        realMagnitudePreview: subGaps.join(" | "),
+        subGapPreviews: subGaps,
+        unlockProductId: meta.productId,
+        unlockMcpTool: meta.mcpUnlockTool,
         assetIdentity: "LOCKED_UNTIL_PAYMENT",
-        exactInstrumentsAndInsiders: "LOCKED_UNTIL_PAYMENT",
-        directionalPlaybook: "LOCKED_UNTIL_PAYMENT",
+        exactRatesAndCurvePlaybook: "LOCKED_UNTIL_PAYMENT",
+        consumerAviationBreakdown: "LOCKED_UNTIL_PAYMENT",
       });
-      classSummary.CLASS_D_MACRO_PHYSICAL = { status: "GAP_DETECTED", severity, activeItems: macroFindings.length };
+      oceanSummary.OCEAN_MACRO = { status: "GAP_DETECTED", severity: sev, activeSubGaps: subGaps.length, productId: meta.productId };
     } else {
-      classSummary.CLASS_D_MACRO_PHYSICAL = { status: "MONITORING", severity: "CALM", activeItems: 0 };
+      oceanSummary.OCEAN_MACRO = { status: "MONITORING", severity: "CALM", activeSubGaps: 0, productId: OCEAN_CATALOG.OCEAN_MACRO.productId };
     }
   }
 
@@ -500,51 +584,61 @@ export function buildMultiClassBlindGapRadar(
 
   return {
     ok: true,
-    mode: "MULTI_CLASS_BLIND_LIVE_GAP_RADAR_FREE",
-    version: "0.5.0",
+    mode: "FOUR_GREAT_OCEANS_BLIND_LIVE_GAP_RADAR_FREE",
+    version: "0.6.0",
     priceUsdc: 0,
     store: "@quantgap",
+    filterOcean: normalizedFilter,
     filterClass: normalizedFilter,
-    availableClasses: Object.values(GAP_CLASS_CATALOG),
+    greatOceansCatalog: Object.values(OCEAN_CATALOG),
     liveGapId,
     gapWindowTtlSeconds: 30,
     ephemeralNotice:
-      "Each liveGapId spans 4 classified live trading radars (Class A Perp Funding, Class B Options IV/Term, Class C DEX vs CEX, Class D Macro/Treasury/Physical/SEC). Identities are strictly redacted until Base Mainnet USDC unlock or unique pm_pass_* key redemption.",
+      "Divided into the 4 Great Market Oceans (Crypto & Derivatives, Physical Energy, SEC Insiders, Macro & Treasuries). Unlock a single Ocean or ALL 4 Oceans via Base Mainnet USDC ($0.05 1-Gap · $0.15 5-Gap Key · $0.30 25-Gap 24h Key).",
     gapDetected,
     statusBadge: gapDetected
-      ? `⚡ GAP DETECTADO [${liveGapId}] (${blindSignals.length} clase${blindSignals.length > 1 ? "s" : ""} activa${blindSignals.length > 1 ? "s" : ""}) — IDENTIDAD BLOQUEADA`
-      : "MONITORING — NO ACTIVE GAP THRESHOLD TRIGGERED",
+      ? `⚡ GAP DETECTADO [${liveGapId}] (${blindSignals.length} océano${blindSignals.length > 1 ? "s" : ""} activo${blindSignals.length > 1 ? "s" : ""}) — IDENTIDAD BLOQUEADA`
+      : "MONITORING — NO ACTIVE OCEAN GAP THRESHOLD TRIGGERED",
     highestSeverity,
     activeGapsCount: blindSignals.length,
-    classSummary,
+    oceanSummary,
+    classSummary: oceanSummary,
     scannedAtUtc,
     canonicalSnapshotSha256: quantgapDoc?.integrity?.sha256 || null,
     redactionGuarantee:
-      "100% real live magnitudes across 4 independent classifications. Zero asset tickers, contract strikes, venue pairs, Long/Short directions, spot prices, or SEC insider names leaked before payment.",
+      "100% real live magnitudes across the 4 Great Oceans. Zero tickers, contracts, venue routes, Long/Short directions, spot prices, or SEC insider names leaked before payment.",
     blindSignals,
     unlockNow: {
       targetLiveGapId: liveGapId,
+      singleOceanOrAllMaster: {
+        allOceansMasterProductId: "quantgap-physical-macro-snapshot",
+        oceanProductIds: {
+          OCEAN_CRYPTO: "quantgap-ocean-crypto",
+          OCEAN_ENERGY: "quantgap-ocean-energy",
+          OCEAN_INSIDERS: "quantgap-ocean-insiders",
+          OCEAN_MACRO: "quantgap-ocean-macro",
+        },
+      },
       singleCall: {
         tier: "SINGLE_CALL",
         priceUsdc: 0.05,
         callsIncluded: 1,
-        note: `Unlock ALL 4 classified live gaps for ${liveGapId} right now ($0.05 USDC).`,
+        note: `Unlock exact identity & direction for ${liveGapId} right now ($0.05 USDC).`,
       },
       pack5Gaps: {
         tier: "PASS_PACK_5",
         priceUsdc: 0.15,
         callsIncluded: 5,
         validDuration: "24 hours",
-        note: "Unique pm_pass_* key to unlock up to 5 different live 4-class snapshots over 24h ($0.03/gap).",
+        note: "Unique pm_pass_* key valid across ANY Ocean in @quantgap for up to 5 live unlocks over 24h ($0.03/gap).",
       },
       pass24h: {
         tier: "PASS_24H",
         priceUsdc: 0.3,
         callsIncluded: 25,
         validDuration: "24 hours",
-        note: "Unique pm_pass_* key to unlock up to 25 different live 4-class snapshots over 24h ($0.012/gap).",
+        note: "Unique pm_pass_* key valid across ANY Ocean in @quantgap for up to 25 live unlocks over 24h ($0.012/gap).",
       },
-      mcpTool: "buy_quantgap_physical_macro_snapshot",
       mcpEndpoint: `${storeBaseUrl}/s/quantgap/mcp`,
       restFulfillEndpoint: `${storeBaseUrl}/api/x402/fulfill`,
       storefrontUrl: `${storeBaseUrl}/@quantgap`,
@@ -553,9 +647,7 @@ export function buildMultiClassBlindGapRadar(
 }
 
 /**
- * Fetches all 4 live classifications in parallel and returns either:
- *   - blind radar (for free teaser), or
- *   - full unlocked classified bundle (for paid x402 / pm_pass_* fulfillment).
+ * Fetches all 4 Great Oceans in parallel and returns cleanly separated unlocked Ocean payloads.
  */
 export async function fetchAllFourClassesLive({
   quantgapDoc = null,
@@ -569,38 +661,41 @@ export async function fetchAllFourClassesLive({
     fetchClassDTreasuryData({ fetchImpl, forceRefresh }),
   ]);
 
+  const t = quantgapDoc?.telemetry || {};
+  const unlockedOceans = {
+    unlockedAtUtc: new Date().toISOString(),
+    OCEAN_CRYPTO: {
+      ocean: OCEAN_CATALOG.OCEAN_CRYPTO,
+      perpFundingAndBasisGaps: computeMultiVenueCryptoGaps(classAOverlay),
+      options30dDvolAndTermStructure: {
+        dvol: classBData.dvol,
+        futuresTermStructure: classBData.futuresTermStructure.slice(0, 10),
+      },
+      dexVsCexSpotArbitrage: classCData.spreads,
+    },
+    OCEAN_ENERGY: {
+      ocean: OCEAN_CATALOG.OCEAN_ENERGY,
+      physicalEnergyAndTankers: t.physical_energy_and_tankers || null,
+      verified15yEiaSpreads: t.verified_statistical_arbitrage_gaps || null,
+    },
+    OCEAN_INSIDERS: {
+      ocean: OCEAN_CATALOG.OCEAN_INSIDERS,
+      secEdgarForm4Pulse14d: t.sec_edgar_form4_pulse_14d || null,
+    },
+    OCEAN_MACRO: {
+      ocean: OCEAN_CATALOG.OCEAN_MACRO,
+      usTreasuryYieldCurve: classDTreasury,
+      physicalConsumerAndAviation: t.physical_consumer_and_aviation || null,
+    },
+  };
+
   return {
     quantgapDoc,
     classAOverlay,
     classBData,
     classCData,
     classDTreasury,
-    unlockedClassifiedMatrix: {
-      unlockedAtUtc: new Date().toISOString(),
-      CLASS_A_PERP_FUNDING: {
-        classification: GAP_CLASS_CATALOG.CLASS_A_PERP_FUNDING,
-        topGaps: computeMultiVenueCryptoGaps(classAOverlay),
-        rawVenues: {
-          hyperliquidPerp: classAOverlay.hyperliquidPerp,
-          dydxPerp: classAOverlay.dydxPerp,
-          krakenFuturesPerp: classAOverlay.krakenFuturesPerp,
-        },
-      },
-      CLASS_B_OPTIONS_VOL: {
-        classification: GAP_CLASS_CATALOG.CLASS_B_OPTIONS_VOL,
-        dvol30dImpliedVolatility: classBData.dvol,
-        futuresTermStructureBasis: classBData.futuresTermStructure.slice(0, 10),
-      },
-      CLASS_C_DEX_CEX_ARB: {
-        classification: GAP_CLASS_CATALOG.CLASS_C_DEX_CEX_ARB,
-        dexVsCexSpotSpreads: classCData.spreads,
-      },
-      CLASS_D_MACRO_PHYSICAL: {
-        classification: GAP_CLASS_CATALOG.CLASS_D_MACRO_PHYSICAL,
-        usTreasuryYieldCurve: classDTreasury,
-        eia15yPhysicalSpreads: quantgapDoc?.telemetry?.verified_statistical_arbitrage_gaps || null,
-        secForm4Insiders14d: quantgapDoc?.telemetry?.sec_edgar_form4_pulse_14d || null,
-      },
-    },
+    unlockedOceans,
+    unlockedClassifiedMatrix: unlockedOceans,
   };
 }

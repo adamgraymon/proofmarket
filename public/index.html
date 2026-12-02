@@ -423,11 +423,11 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           ${
             store.handle === "quantgap"
               ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                  <button class="btn" style="background:linear-gradient(135deg,#f59e0b,#ef4444);color:#0b1120;border:none;font-weight:700;box-shadow:0 0 18px rgba(245,158,11,0.35);" onclick="loadQuantGapBlindRadar('ALL')">⚡ ¡GAP DETECTADO! — 4 Clases (GRATIS)</button>
-                  <button class="btn" style="border-color:#a855f7;color:#d8b4fe;" onclick="loadQuantGapBlindRadar('CLASS_A_PERP_FUNDING')">🟣 Clase A · Perp Funding</button>
-                  <button class="btn" style="border-color:#38bdf8;color:#7dd3fc;" onclick="loadQuantGapBlindRadar('CLASS_B_OPTIONS_VOL')">🔵 Clase B · Opciones IV &amp; Term</button>
-                  <button class="btn" style="border-color:#10b981;color:#6ee7b7;" onclick="loadQuantGapBlindRadar('CLASS_C_DEX_CEX_ARB')">🟢 Clase C · DEX vs. CEX</button>
-                  <button class="btn" style="border-color:#f59e0b;color:#fcd34d;" onclick="loadQuantGapBlindRadar('CLASS_D_MACRO_PHYSICAL')">🟠 Clase D · Macro &amp; Físico</button>
+                  <button class="btn" style="background:linear-gradient(135deg,#f59e0b,#ef4444);color:#0b1120;border:none;font-weight:700;box-shadow:0 0 18px rgba(245,158,11,0.35);" onclick="loadQuantGapBlindRadar('ALL')">⚡ ¡GAP DETECTADO! — 4 Grandes Océanos (GRATIS)</button>
+                  <button class="btn" style="border-color:#a855f7;color:#d8b4fe;" onclick="loadQuantGapBlindRadar('OCEAN_CRYPTO')">🌊 Océano 1 · Crypto &amp; Derivados</button>
+                  <button class="btn" style="border-color:#10b981;color:#6ee7b7;" onclick="loadQuantGapBlindRadar('OCEAN_ENERGY')">🛢️ Océano 2 · Energía Física</button>
+                  <button class="btn" style="border-color:#38bdf8;color:#7dd3fc;" onclick="loadQuantGapBlindRadar('OCEAN_INSIDERS')">🏛️ Océano 3 · Insiders SEC</button>
+                  <button class="btn" style="border-color:#f59e0b;color:#fcd34d;" onclick="loadQuantGapBlindRadar('OCEAN_MACRO')">💵 Océano 4 · Macro &amp; Bonos</button>
                   <button class="btn btn-primary" onclick="loadQuantGapFreePulse()">Physical Macro Pulse (FREE)</button>
                   <a class="btn" href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">GitHub 15y Backtest</a>
                 </div>
@@ -479,23 +479,25 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       `;
     }
 
-    async function loadQuantGapBlindRadar(filterClass = "ALL") {
+    async function loadQuantGapBlindRadar(filterOcean = "ALL") {
       const box = document.getElementById("quantgapRadarBox");
       if (!box) return;
-      const cls = String(filterClass || "ALL").toUpperCase();
-      box.innerHTML = `<div class="status-box muted">⚡ Scanning live classified radars (${esc(cls)}): Class A Perp Funding · Class B Options IV/Term · Class C DEX vs CEX · Class D Treasury/EIA/SEC...</div>`;
+      const oc = String(filterOcean || "ALL").toUpperCase();
+      box.innerHTML = `<div class="status-box muted">⚡ Scanning the 4 Great Oceans (${esc(oc)}): 🌊 Crypto · 🛢️ Physical Energy · 🏛️ SEC Insiders · 💵 Macro Treasuries...</div>`;
       try {
-        const q = cls && cls !== "ALL" ? `?class=${encodeURIComponent(cls)}` : "";
+        const q = oc && oc !== "ALL" ? `?ocean=${encodeURIComponent(oc)}` : "";
         const d = await fetch(`/api/quantgap/gap-radar${q}`).then((r) => r.json());
         if (!d.ok) {
           box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)}</div>`;
           return;
         }
         const sigs = Array.isArray(d.blindSignals) ? d.blindSignals : [];
+        const defaultUnlockProd =
+          sigs.length === 1 && sigs[0].unlockProductId ? sigs[0].unlockProductId : "quantgap-physical-macro-snapshot";
         box.innerHTML = `<div class="status-box" style="margin-top:10px;border:1px solid rgba(245,158,11,0.7);background:rgba(245,158,11,0.06);">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px;">
             <span class="pill pill-amber" style="font-weight:700;">${esc(d.statusBadge)}</span>
-            <span class="pill">Filter: ${esc(d.filterClass || cls)} · TTL: ${esc(d.gapWindowTtlSeconds)}s · Severity: ${esc(d.highestSeverity)}</span>
+            <span class="pill">Ocean: ${esc(d.filterOcean || oc)} · TTL: ${esc(d.gapWindowTtlSeconds)}s · Severity: ${esc(d.highestSeverity)}</span>
           </div>
           <div class="muted" style="margin-bottom:10px;">${esc(d.ephemeralNotice)}</div>
           ${sigs
@@ -503,26 +505,35 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
               (s) => `<div class="card" style="margin-bottom:8px;padding:10px;border-left:4px solid ${esc(s.accentColor || "#f59e0b")};">
                 <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
                   <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                    <span class="pill" style="border-color:${esc(s.accentColor || "#f59e0b")};color:${esc(s.accentColor || "#f59e0b")};font-weight:700;">${esc(s.classLabel || s.gapClass)}</span>
-                    <strong class="mono">${esc(s.gapClass || s.category)}</strong>
+                    <span class="pill" style="border-color:${esc(s.accentColor || "#f59e0b")};color:${esc(s.accentColor || "#f59e0b")};font-weight:700;">${esc(s.oceanLabel || s.ocean)}</span>
                   </div>
                   <span class="pill ${s.severity === "HIGH" ? "pill-red" : "pill-amber"}">${esc(s.severity)}</span>
                 </div>
                 <div style="font-size:0.95rem;margin-bottom:6px;"><b>Real Magnitude:</b> ${esc(s.realMagnitudePreview)}</div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <span class="pill">🔒 Asset / Contract: LOCKED</span>
-                  <span class="pill">🔒 Direction (Long/Short): LOCKED</span>
-                  <span class="pill">🔒 Exact Prices / Insiders: LOCKED</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <span class="pill">🔒 Asset / Contract: LOCKED</span>
+                    <span class="pill">🔒 Direction (Long/Short): LOCKED</span>
+                    <span class="pill">🔒 Exact Prices / Insiders: LOCKED</span>
+                  </div>
+                  ${s.unlockProductId ? `<button class="btn" style="font-size:0.78rem;" onclick="requestQuote('quantgap','${esc(s.unlockProductId)}')">🔓 Unlock This Ocean ($0.05)</button>` : ""}
                 </div>
               </div>`
             )
             .join("")}
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
-            <button class="btn btn-primary" onclick="requestQuote('quantgap','quantgap-physical-macro-snapshot')">🔓 Unlock ${esc(d.liveGapId)} ($0.05 1-Gap · $0.15 5-Gap Key · $0.30 25-Gap Key)</button>
-            <button class="btn" onclick="loadQuantGapBlindRadar('${esc(cls)}')">🔄 Scan Next 30s Gap</button>
+            <button class="btn btn-primary" onclick="requestQuote('quantgap','${esc(defaultUnlockProd)}')">🔓 Unlock ${esc(d.liveGapId)} ($0.05 1-Gap · $0.15 5-Gap Key · $0.30 25-Gap Key)</button>
+            <button class="btn" onclick="loadQuantGapBlindRadar('${esc(oc)}')">🔄 Scan Next 30s Gap</button>
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-            <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:240px;" placeholder="Paste Base Mainnet USDC txHash (0x...) or your unique pm_pass_* key..." />
+            <select id="gapUnlockProduct" class="input" style="max-width:240px;">
+              <option value="quantgap-physical-macro-snapshot" ${defaultUnlockProd === "quantgap-physical-macro-snapshot" ? "selected" : ""}>All 4 Great Oceans Master</option>
+              <option value="quantgap-ocean-crypto" ${defaultUnlockProd === "quantgap-ocean-crypto" ? "selected" : ""}>🌊 Ocean 1 · Crypto</option>
+              <option value="quantgap-ocean-energy" ${defaultUnlockProd === "quantgap-ocean-energy" ? "selected" : ""}>🛢️ Ocean 2 · Energy</option>
+              <option value="quantgap-ocean-insiders" ${defaultUnlockProd === "quantgap-ocean-insiders" ? "selected" : ""}>🏛️ Ocean 3 · Insiders</option>
+              <option value="quantgap-ocean-macro" ${defaultUnlockProd === "quantgap-ocean-macro" ? "selected" : ""}>💵 Ocean 4 · Macro</option>
+            </select>
+            <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:220px;" placeholder="Paste Base Mainnet USDC txHash (0x...) or unique pm_pass_* key..." />
             <button class="btn btn-primary" onclick="redeemQuantGapKeyOrTx()">Unlock Live Gap Now</button>
           </div>
           <div id="gapUnlockOutput"></div>
@@ -535,11 +546,12 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
     async function redeemQuantGapKeyOrTx() {
       const out = document.getElementById("gapUnlockOutput");
       const val = (document.getElementById("gapUnlockInput")?.value || "").trim();
+      const prodId = document.getElementById("gapUnlockProduct")?.value || "quantgap-physical-macro-snapshot";
       if (!val || !out) return;
       out.innerHTML = `<div class="status-box muted">Verifying Base Mainnet USDC receipt / unique pm_pass_* key...</div>`;
       const payload = {
         handle: "quantgap",
-        productId: "quantgap-physical-macro-snapshot",
+        productId: prodId,
         ...(val.startsWith("pm_pass_") ? { accessPassKey: val } : { paymentTxHash: val }),
       };
       try {

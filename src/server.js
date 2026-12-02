@@ -266,7 +266,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.5.0",
+          version: "0.6.0",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -282,7 +282,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.5.0",
+          version: "0.6.0",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
@@ -300,7 +300,11 @@ export async function createProofMarketServer({
 
       if (req.method === "GET" && url.pathname === "/api/quantgap/gap-radar") {
         metrics.record("quantgapGapRadarCalls", { isOperatorTest });
-        const filterClass = url.searchParams.get("class") || url.searchParams.get("gapClass") || "ALL";
+        const filterClass =
+          url.searchParams.get("ocean") ||
+          url.searchParams.get("class") ||
+          url.searchParams.get("gapClass") ||
+          "ALL";
         const radar = await fetchQuantGapBlindGapRadar({
           storeBaseUrl: baseUrl,
           filterClass,
@@ -314,7 +318,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.5.0",
+          version: "0.6.0",
           description:
             "AI-First Customizable Agent Stores, Local AI Extensions Catalog (Ollama/LM Studio/Claude Desktop/Cursor/OpenWebUI/Antigravity), Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,
@@ -410,7 +414,7 @@ export async function createProofMarketServer({
       if (req.method === "GET" && url.pathname === "/llms.txt") {
         const stores = engine.listCommercialStores({ baseUrl });
         const txt = [
-          "# ProofMarket (v0.5.0) — Verified by VERITAS-8183",
+          "# ProofMarket (v0.6.0) — Verified by VERITAS-8183",
           "",
           "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, Cross-AI Tool/Skill Translator (Ollama/LM Studio/Claude/OpenAI/Gemini/Antigravity/Cursor), Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, Transparent 91% Creator / 9% Platform x402 USDC Settlement, and Ed25519-Verified Reviews.",
           "",
@@ -751,7 +755,11 @@ export async function createProofMarketServer({
           rpc?.params?.name === "detect_live_market_gap_alert_free"
         ) {
           metrics.record("quantgapGapRadarCalls", { isOperatorTest });
-          const filterClass = rpc?.params?.arguments?.gapClass || rpc?.params?.arguments?.class || "ALL";
+          const filterClass =
+            rpc?.params?.arguments?.ocean ||
+            rpc?.params?.arguments?.gapClass ||
+            rpc?.params?.arguments?.class ||
+            "ALL";
           const radar = await fetchQuantGapBlindGapRadar({
             storeBaseUrl: baseUrl,
             filterClass,
@@ -884,7 +892,7 @@ if (isMain) {
   const port = Number(process.env.PORT || 3500);
   const { server } = await createProofMarketServer({ port });
   server.listen(port, "0.0.0.0", () => {
-    console.log(`ProofMarket v0.5.0 listening on http://0.0.0.0:${port}`);
+    console.log(`ProofMarket v0.6.0 listening on http://0.0.0.0:${port}`);
     console.log(`  Storefront    : http://localhost:${port}/`);
     console.log(`  Official Shop : http://localhost:${port}/@trustgate`);
     console.log(`  Red Team Proof: http://localhost:${port}/api/proofs/scorecard`);
