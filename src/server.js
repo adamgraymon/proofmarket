@@ -28,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProofMarketMetricsStore } from "./metricsStore.js";
 import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
+import { fetchQuantGapFreePulse } from "./quantgapPulse.js";
 import { activePersistenceBackend } from "./redisStore.js";
 import { scanPublicRepoOrExtensionUrl } from "./repoScanner.js";
 import {
@@ -141,7 +142,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.3.0",
+          version: "0.3.1",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -156,10 +157,20 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.3.0",
+          version: "0.3.1",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/quantgap/pulse") {
+        metrics.record("quantgapFreePulseCalls", { isOperatorTest });
+        const pulse = await fetchQuantGapFreePulse({
+          storeBaseUrl: baseUrl,
+          fetchImpl,
+          forceRefresh: url.searchParams.get("refresh") === "true",
+        });
+        return sendJson(res, pulse.ok ? 200 : 502, pulse);
       }
 
       if (req.method === "GET" && (url.pathname === "/.well-known/agent.json" || url.pathname === "/.well-known/agent-card.json")) {
@@ -577,9 +588,31 @@ export async function createProofMarketServer({
       // Per-store dedicated MCP JSON-RPC 2.0: POST /s/:handle/mcp
       const storeMcpMatch = url.pathname.match(/^\/s\/([^/]+)\/mcp\/?$/);
       if (req.method === "POST" && storeMcpMatch) {
+        const handle = decodeURIComponent(storeMcpMatch[1]).toLowerCase();
         metrics.record("mcpRequests", { isOperatorTest });
+        metrics.record(`store:${handle}:mcp`, { isOperatorTest });
         const rpc = await readJsonBody(req);
-        const resp = engine.handleStoreMcpJsonRpc(decodeURIComponent(storeMcpMatch[1]), rpc, { baseUrl });
+        if (
+          handle === "quantgap" &&
+          rpc?.method === "tools/call" &&
+          rpc?.params?.name === "get_quantgap_live_pulse_free"
+        ) {
+          metrics.record("quantgapFreePulseCalls", { isOperatorTest });
+          const pulse = await fetchQuantGapFreePulse({
+            storeBaseUrl: baseUrl,
+            fetchImpl,
+            forceRefresh: Boolean(rpc?.params?.arguments?.refresh),
+          });
+          return sendJson(res, 200, {
+            jsonrpc: "2.0",
+            id: rpc?.id ?? null,
+            result: {
+              content: [{ type: "text", text: JSON.stringify(pulse, null, 2) }],
+              structuredContent: pulse,
+            },
+          });
+        }
+        const resp = engine.handleStoreMcpJsonRpc(handle, rpc, { baseUrl });
         return sendJson(res, 200, resp);
       }
       if (req.method === "GET" && storeMcpMatch) {
@@ -599,9 +632,11 @@ export async function createProofMarketServer({
       // Per-store dedicated A2A JSON-RPC 2.0: POST /s/:handle/a2a
       const storeA2aMatch = url.pathname.match(/^\/s\/([^/]+)\/a2a\/?$/);
       if (req.method === "POST" && storeA2aMatch) {
+        const handle = decodeURIComponent(storeA2aMatch[1]).toLowerCase();
         metrics.record("a2aRequests", { isOperatorTest });
+        metrics.record(`store:${handle}:a2a`, { isOperatorTest });
         const rpc = await readJsonBody(req);
-        const resp = engine.handleStoreA2aJsonRpc(decodeURIComponent(storeA2aMatch[1]), rpc, { baseUrl });
+        const resp = engine.handleStoreA2aJsonRpc(handle, rpc, { baseUrl });
         return sendJson(res, 200, resp);
       }
 
@@ -623,6 +658,9 @@ export async function createProofMarketServer({
           /^\/@[a-zA-Z0-9_-]+$/.test(url.pathname))
       ) {
         metrics.record(url.pathname === "/translate" ? "translatorViews" : "storefrontViews", { isOperatorTest });
+        if (url.pathname.startsWith("/@")) {
+          metrics.record(`store:${url.pathname.slice(2).toLowerCase()}:views`, { isOperatorTest });
+        }
         const html = await getIndexHtml();
         return sendText(res, 200, "text/html; charset=utf-8", html);
       }

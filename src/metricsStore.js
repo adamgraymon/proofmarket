@@ -20,6 +20,7 @@ const DEFAULT_COUNTERS = Object.freeze([
   "a2aRequests",
   "storesCreated",
   "productsPublished",
+  "quantgapFreePulseCalls",
   "operatorTests",
 ]);
 
@@ -79,8 +80,22 @@ export class ProofMarketMetricsStore {
       }
     }
     const totalActivity = Object.entries(counters)
-      .filter(([k]) => k !== "operatorTests")
+      .filter(([k]) => k !== "operatorTests" && !k.startsWith("store:"))
       .reduce((acc, [, v]) => acc + Number(v || 0), 0);
+
+    const byStore = {};
+    for (const [k, v] of Object.entries(counters)) {
+      const m = k.match(/^store:([a-z0-9_-]+):(mcp|a2a|views)$/i);
+      if (m) {
+        const [, handle, kind] = m;
+        if (!byStore[handle]) byStore[handle] = { mcp: 0, a2a: 0, views: 0 };
+        byStore[handle][kind] = Number(v || 0);
+      }
+    }
+
+    const globalCounters = Object.fromEntries(
+      Object.entries(counters).filter(([k]) => !k.startsWith("store:"))
+    );
 
     return {
       ok: true,
@@ -89,7 +104,8 @@ export class ProofMarketMetricsStore {
       lastWriteErrorCode: this.lastWriteErrorCode,
       startedAt: this.startedAt,
       totalExternalActions: totalActivity,
-      counters,
+      counters: globalCounters,
+      byStore,
       recentScannedTargets: this.recentScannedTargets,
     };
   }

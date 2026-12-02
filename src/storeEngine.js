@@ -824,16 +824,31 @@ export class ProofMarketStoreEngine {
 
     const intactProducts = store.products.filter((p) => p.integrity.intact);
     if (method === "tools/list") {
+      const storeTools = intactProducts.map((p) => ({
+        name: `buy_${p.id.replace(/[^a-z0-9_]/gi, "_")}`,
+        description: `[${p.priceUsdc} USDC · VERITAS SHA-256 ${p.integrity.currentSha256.slice(0, 12)}] ${p.title} — ${p.description}`,
+        inputSchema: p.inputSchema || { type: "object", properties: {} },
+        annotations: { readOnlyHint: true, openWorldHint: true },
+      }));
+      if (store.handle === "quantgap") {
+        storeTools.unshift({
+          name: "get_quantgap_live_pulse_free",
+          description:
+            "[FREE · 0 USDC · Live U.S. EIA + SEC EDGAR Teaser] Call with {} to fetch live Cushing OK crude storage/roof shadow, 15y reproducible Brent/WTI & RBOB/WTI Z-Score regimes, and 14d SEC Form 4 insider signal flags (<20 ms, canonical SHA-256). Full USD insider amounts, VLCC flows & BTC funding APR unlock via buy_quantgap_physical_macro_snapshot ($0.05 USDC).",
+          inputSchema: {
+            type: "object",
+            properties: {
+              refresh: { type: "boolean", description: "Optional: bypass 5-minute cache to fetch the latest snapshot." },
+            },
+          },
+          annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+        });
+      }
       return {
         jsonrpc: "2.0",
         id,
         result: {
-          tools: intactProducts.map((p) => ({
-            name: `buy_${p.id.replace(/[^a-z0-9_]/gi, "_")}`,
-            description: `[${p.priceUsdc} USDC · VERITAS SHA-256 ${p.integrity.currentSha256.slice(0, 12)}] ${p.title} — ${p.description}`,
-            inputSchema: p.inputSchema || { type: "object", properties: {} },
-            annotations: { readOnlyHint: true, openWorldHint: true },
-          })),
+          tools: storeTools,
         },
       };
     }

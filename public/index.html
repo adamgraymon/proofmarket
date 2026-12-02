@@ -420,6 +420,15 @@ A2A Endpoint : POST ${esc(store.channels.a2aEndpoint)}
 Agent Card   : GET  ${esc(store.channels.agentCardUrl)}
 Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9%)
           </div>
+          ${
+            store.handle === "quantgap"
+              ? `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <button class="btn btn-primary" onclick="loadQuantGapFreePulse()">Try Live Physical Macro Pulse (FREE · 0 USDC)</button>
+                  <a class="btn" href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">Reproduce 15y U.S. EIA Backtest on GitHub</a>
+                </div>
+                <div id="quantgapPulseBox"></div>`
+              : ""
+          }
         </div>
 
         <h3 style="margin-bottom:12px;">Verified Products (${store.products.length})</h3>
@@ -462,6 +471,35 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           }
         </div>
       `;
+    }
+
+    async function loadQuantGapFreePulse() {
+      const box = document.getElementById("quantgapPulseBox");
+      if (!box) return;
+      box.innerHTML = `<div class="status-box muted">Fetching live canonical SHA-256 snapshot from U.S. EIA + SEC EDGAR pipeline...</div>`;
+      try {
+        const d = await fetch("/api/quantgap/pulse").then((r) => r.json());
+        if (!d.ok) {
+          box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)}</div>`;
+          return;
+        }
+        const c = d.cushingAndRetailLivePulse || {};
+        const b = d.reproducible15ySpreads?.brentVsWti || {};
+        const r = d.reproducible15ySpreads?.rbobGasolineVsWtiCrack || {};
+        box.innerHTML = `<div class="status-box" style="margin-top:10px;border-color:rgba(16,185,129,0.45);">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+            <span class="pill pill-green">LIVE FREE PULSE · 0 USDC</span>
+            <span class="pill">Cushing: ${esc(c.cushingStocksMmbbl)} MMbbl (${esc(c.cushingUtilizationPct)}% full · ${esc(c.cushingEstimatedRoofShadowPct)}% shadow)</span>
+            <span class="pill ${c.retailPocketReliefActive ? "pill-green" : "pill-amber"}">Gasoline 13w: $${esc(c.usRetailGasolineChg13wUsd)}/gal</span>
+            <span class="pill">Brent/WTI Z: ${esc(b.zscore60d)} (${esc(b.regime)})</span>
+            <span class="pill">RBOB/WTI Z: ${esc(r.zscore60d)} (${esc(r.regime)})</span>
+          </div>
+          <div class="muted mono" style="margin-bottom:6px;">Canonical SHA-256: ${esc(d.canonicalSha256)} · Generated: ${esc(d.generatedAtUtc)}</div>
+          <div class="codebox mono" style="max-height:240px;overflow:auto;">${esc(JSON.stringify(d, null, 2))}</div>
+        </div>`;
+      } catch (err) {
+        box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
+      }
     }
 
     async function requestQuote(handle, productId) {
