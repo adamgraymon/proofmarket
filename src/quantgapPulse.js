@@ -10,6 +10,7 @@
  */
 
 import crypto from "node:crypto";
+import { buildMultiClassBlindGapRadar, fetchAllFourClassesLive } from "./multiClassGapRadar.js";
 import { computeMultiVenueCryptoGaps, fetchRealtimeCryptoOverlay } from "./x402Fulfillment.js";
 
 export const DEFAULT_QUANTGAP_SNAPSHOT_URL =
@@ -288,6 +289,7 @@ export function buildBlindGapRadar(
 export async function fetchQuantGapBlindGapRadar({
   snapshotUrl = process.env.QUANTGAP_SNAPSHOT_URL || DEFAULT_QUANTGAP_SNAPSHOT_URL,
   storeBaseUrl = "https://proofmarket-z9dq.onrender.com",
+  filterClass = "ALL",
   fetchImpl = fetch,
   forceRefresh = false,
 } = {}) {
@@ -298,7 +300,7 @@ export async function fetchQuantGapBlindGapRadar({
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const resp = await fetchImpl(snapshotUrl, {
-        headers: { "User-Agent": "ProofMarket-QuantGap-Radar/0.4" },
+        headers: { "User-Agent": "ProofMarket-QuantGap-Radar/0.5" },
         signal: controller.signal,
       });
       if (resp.ok) {
@@ -307,12 +309,20 @@ export async function fetchQuantGapBlindGapRadar({
         cachedAtMs = now;
       }
     } catch {
-      /* continue with cached snapshot or live crypto overlay */
+      /* continue with cached snapshot or live multi-class overlays */
     } finally {
       clearTimeout(timer);
     }
   }
 
-  const realtimeOverlay = await fetchRealtimeCryptoOverlay({ fetchImpl });
-  return buildBlindGapRadar(doc, realtimeOverlay, { storeBaseUrl });
+  const allFour = await fetchAllFourClassesLive({ quantgapDoc: doc, fetchImpl, forceRefresh });
+  return buildMultiClassBlindGapRadar({
+    quantgapDoc: doc,
+    classAOverlay: allFour.classAOverlay,
+    classBData: allFour.classBData,
+    classCData: allFour.classCData,
+    classDTreasury: allFour.classDTreasury,
+    filterClass,
+    storeBaseUrl,
+  });
 }

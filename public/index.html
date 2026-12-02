@@ -423,9 +423,13 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           ${
             store.handle === "quantgap"
               ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                  <button class="btn" style="background:linear-gradient(135deg,#f59e0b,#ef4444);color:#0b1120;border:none;font-weight:700;box-shadow:0 0 18px rgba(245,158,11,0.35);" onclick="loadQuantGapBlindRadar()">⚡ ¡GAP DETECTADO! — Ver Radar Ciego (GRATIS)</button>
-                  <button class="btn btn-primary" onclick="loadQuantGapFreePulse()">Try Live Physical Macro Pulse (FREE · 0 USDC)</button>
-                  <a class="btn" href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">Reproduce 15y U.S. EIA Backtest on GitHub</a>
+                  <button class="btn" style="background:linear-gradient(135deg,#f59e0b,#ef4444);color:#0b1120;border:none;font-weight:700;box-shadow:0 0 18px rgba(245,158,11,0.35);" onclick="loadQuantGapBlindRadar('ALL')">⚡ ¡GAP DETECTADO! — 4 Clases (GRATIS)</button>
+                  <button class="btn" style="border-color:#a855f7;color:#d8b4fe;" onclick="loadQuantGapBlindRadar('CLASS_A_PERP_FUNDING')">🟣 Clase A · Perp Funding</button>
+                  <button class="btn" style="border-color:#38bdf8;color:#7dd3fc;" onclick="loadQuantGapBlindRadar('CLASS_B_OPTIONS_VOL')">🔵 Clase B · Opciones IV &amp; Term</button>
+                  <button class="btn" style="border-color:#10b981;color:#6ee7b7;" onclick="loadQuantGapBlindRadar('CLASS_C_DEX_CEX_ARB')">🟢 Clase C · DEX vs. CEX</button>
+                  <button class="btn" style="border-color:#f59e0b;color:#fcd34d;" onclick="loadQuantGapBlindRadar('CLASS_D_MACRO_PHYSICAL')">🟠 Clase D · Macro &amp; Físico</button>
+                  <button class="btn btn-primary" onclick="loadQuantGapFreePulse()">Physical Macro Pulse (FREE)</button>
+                  <a class="btn" href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">GitHub 15y Backtest</a>
                 </div>
                 <div id="quantgapRadarBox"></div>
                 <div id="quantgapPulseBox"></div>`
@@ -475,12 +479,14 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       `;
     }
 
-    async function loadQuantGapBlindRadar() {
+    async function loadQuantGapBlindRadar(filterClass = "ALL") {
       const box = document.getElementById("quantgapRadarBox");
       if (!box) return;
-      box.innerHTML = `<div class="status-box muted">⚡ Scanning 8 live perp assets across Hyperliquid, dYdX v4 &amp; Kraken Futures + U.S. EIA 15y gaps &amp; SEC Form 4 clusters...</div>`;
+      const cls = String(filterClass || "ALL").toUpperCase();
+      box.innerHTML = `<div class="status-box muted">⚡ Scanning live classified radars (${esc(cls)}): Class A Perp Funding · Class B Options IV/Term · Class C DEX vs CEX · Class D Treasury/EIA/SEC...</div>`;
       try {
-        const d = await fetch("/api/quantgap/gap-radar").then((r) => r.json());
+        const q = cls && cls !== "ALL" ? `?class=${encodeURIComponent(cls)}` : "";
+        const d = await fetch(`/api/quantgap/gap-radar${q}`).then((r) => r.json());
         if (!d.ok) {
           box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)}</div>`;
           return;
@@ -489,28 +495,31 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         box.innerHTML = `<div class="status-box" style="margin-top:10px;border:1px solid rgba(245,158,11,0.7);background:rgba(245,158,11,0.06);">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px;">
             <span class="pill pill-amber" style="font-weight:700;">${esc(d.statusBadge)}</span>
-            <span class="pill">Window TTL: ${esc(d.gapWindowTtlSeconds)}s · Severity: ${esc(d.highestSeverity)}</span>
+            <span class="pill">Filter: ${esc(d.filterClass || cls)} · TTL: ${esc(d.gapWindowTtlSeconds)}s · Severity: ${esc(d.highestSeverity)}</span>
           </div>
           <div class="muted" style="margin-bottom:10px;">${esc(d.ephemeralNotice)}</div>
           ${sigs
             .map(
-              (s) => `<div class="card" style="margin-bottom:8px;padding:10px;border-color:rgba(245,158,11,0.35);">
+              (s) => `<div class="card" style="margin-bottom:8px;padding:10px;border-left:4px solid ${esc(s.accentColor || "#f59e0b")};">
                 <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-                  <strong class="mono">${esc(s.category)}</strong>
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <span class="pill" style="border-color:${esc(s.accentColor || "#f59e0b")};color:${esc(s.accentColor || "#f59e0b")};font-weight:700;">${esc(s.classLabel || s.gapClass)}</span>
+                    <strong class="mono">${esc(s.gapClass || s.category)}</strong>
+                  </div>
                   <span class="pill ${s.severity === "HIGH" ? "pill-red" : "pill-amber"}">${esc(s.severity)}</span>
                 </div>
                 <div style="font-size:0.95rem;margin-bottom:6px;"><b>Real Magnitude:</b> ${esc(s.realMagnitudePreview)}</div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <span class="pill">🔒 Asset / Ticker: LOCKED</span>
+                  <span class="pill">🔒 Asset / Contract: LOCKED</span>
                   <span class="pill">🔒 Direction (Long/Short): LOCKED</span>
-                  <span class="pill">🔒 Insider / Exact Prices: LOCKED</span>
+                  <span class="pill">🔒 Exact Prices / Insiders: LOCKED</span>
                 </div>
               </div>`
             )
             .join("")}
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
             <button class="btn btn-primary" onclick="requestQuote('quantgap','quantgap-physical-macro-snapshot')">🔓 Unlock ${esc(d.liveGapId)} ($0.05 1-Gap · $0.15 5-Gap Key · $0.30 25-Gap Key)</button>
-            <button class="btn" onclick="loadQuantGapBlindRadar()">🔄 Scan Next 30s Gap</button>
+            <button class="btn" onclick="loadQuantGapBlindRadar('${esc(cls)}')">🔄 Scan Next 30s Gap</button>
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
             <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:240px;" placeholder="Paste Base Mainnet USDC txHash (0x...) or your unique pm_pass_* key..." />

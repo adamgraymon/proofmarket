@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { buildMultiClassBlindGapRadar } from "../src/multiClassGapRadar.js";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
 import { buildBlindGapRadar } from "../src/quantgapPulse.js";
 import { createProofMarketServer } from "../src/server.js";
@@ -215,4 +216,61 @@ test("QuantGap Blind Live Gap Radar: detects real gaps with unique liveGapId and
   assert.ok(!serialized.includes("59356") && !serialized.includes("59292"), "Blind radar must not leak exact mark prices before payment");
   assert.ok(!serialized.includes("HYPERLIQUID") && !serialized.includes("DYDX"), "Blind radar must not leak venue direction before payment");
   assert.ok(!serialized.includes("brent_vs_wti"), "Blind radar must not leak energy spread name before payment");
+});
+
+test("QuantGap 4-Class Blind Gap Radar (Classes A, B, C, D): classifies independently, supports filterClass, and leaks zero identities", () => {
+  const inputs = {
+    quantgapDoc: {
+      integrity: { sha256: "deadbeef" },
+      telemetry: {
+        generated_at_utc: "2026-12-02T22:00:00Z",
+        verified_statistical_arbitrage_gaps: {
+          brent_vs_wti_spread: { zscore_60d: -1.88, reproducible_eia_15y_backtest: { win_rate_pct: 82.3 } },
+        },
+        sec_edgar_form4_pulse_14d: [{ ticker: "XOM", form4_count_14d: 5, open_market_buys_usd_14d: 350000 }],
+      },
+    },
+    classAOverlay: {
+      realtimeFetchedAtUtc: "2026-12-02T22:35:00Z",
+      venuesQueried: ["hyperliquid", "dydx_v4", "kraken_futures"],
+      hyperliquidPerp: { SOL: { markPrice: 71.7, annualizedAprPct: 12.0 } },
+      dydxPerp: { SOL: { markPrice: 71.6, annualizedAprPct: 2.0 } },
+    },
+    classBData: {
+      fetchedAtUtc: "2026-12-02T22:35:00Z",
+      dvol: {
+        BTC: { currentIvPct: 48.2, change24hIvPts: 1.5 },
+        ETH: { currentIvPct: 60.4, change24hIvPts: -2.1 },
+      },
+      futuresTermStructure: [
+        { asset: "BTC", instrument: "BTC-26MAR27", annualizedBasisAprPct: 9.4 },
+      ],
+    },
+    classCData: {
+      fetchedAtUtc: "2026-12-02T22:35:00Z",
+      assetsComparedCount: 6,
+      spreads: [{ asset: "AAVE", dexOnChainPrice: 142.5, cexSpotVenue: "KRAKEN_SPOT", cexSpotPrice: 142.1, absSpreadBps: 28.1 }],
+    },
+    classDTreasury: {
+      recordDate: "2026-10-31",
+      yieldCurveSpreadBps: -61.5,
+      tipsBreakevenProxyPct: 2.172,
+    },
+  };
+
+  const all = buildMultiClassBlindGapRadar(inputs);
+  assert.equal(all.ok, true);
+  assert.equal(all.activeGapsCount, 4);
+  assert.deepEqual(
+    all.blindSignals.map((s) => s.gapClass),
+    ["CLASS_A_PERP_FUNDING", "CLASS_B_OPTIONS_VOL", "CLASS_C_DEX_CEX_ARB", "CLASS_D_MACRO_PHYSICAL"]
+  );
+  const jsonAll = JSON.stringify(all);
+  assert.ok(!/\b(SOL|AAVE|XOM)\b/.test(jsonAll), "Must not leak any asset ticker across all 4 classes");
+  assert.ok(!jsonAll.includes("BTC-26MAR27"), "Must not leak Deribit contract name before payment");
+  assert.ok(!jsonAll.includes("KRAKEN_SPOT"), "Must not leak CEX/DEX venue route before payment");
+
+  const onlyB = buildMultiClassBlindGapRadar({ ...inputs, filterClass: "CLASS_B_OPTIONS_VOL" });
+  assert.equal(onlyB.activeGapsCount, 1);
+  assert.equal(onlyB.blindSignals[0].gapClass, "CLASS_B_OPTIONS_VOL");
 });

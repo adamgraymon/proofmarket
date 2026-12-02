@@ -493,10 +493,14 @@ export async function buildUnlockedProductDeliverable(product, { fetchImpl = fet
     }
   }
 
-  const realtimeOverlay =
-    product.id === "quantgap-physical-macro-snapshot"
-      ? await fetchRealtimeCryptoOverlay({ fetchImpl })
-      : null;
+  let realtimeOverlay = null;
+  let unlockedClassifiedMatrix = null;
+  if (product.id === "quantgap-physical-macro-snapshot") {
+    const { fetchAllFourClassesLive } = await import("./multiClassGapRadar.js");
+    const allFour = await fetchAllFourClassesLive({ quantgapDoc: upstreamPayload, fetchImpl });
+    realtimeOverlay = allFour.classAOverlay;
+    unlockedClassifiedMatrix = allFour.unlockedClassifiedMatrix;
+  }
 
   const cryptoGaps = realtimeOverlay ? computeMultiVenueCryptoGaps(realtimeOverlay) : [];
   const unlockedLiveGaps = realtimeOverlay
@@ -519,6 +523,7 @@ export async function buildUnlockedProductDeliverable(product, { fetchImpl = fet
     fullDataPayload: upstreamPayload,
     ...(realtimeOverlay ? { liveRealtimeOverlay: realtimeOverlay } : {}),
     ...(unlockedLiveGaps ? { unlockedLiveGaps } : {}),
+    ...(unlockedClassifiedMatrix ? { unlockedClassifiedMatrix } : {}),
   };
 
   const deliverableSha256 = crypto
