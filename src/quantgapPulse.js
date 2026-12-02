@@ -9,6 +9,9 @@
  * Natural Gas, and BTC Cash-and-Carry APR for the $0.05 USDC paid snapshot.
  */
 
+import crypto from "node:crypto";
+import { fetchRealtimeCryptoOverlay } from "./x402Fulfillment.js";
+
 export const DEFAULT_QUANTGAP_SNAPSHOT_URL =
   "https://raw.githubusercontent.com/adamgraymon/quantgap-signals/main/signals_latest.json";
 
@@ -121,4 +124,206 @@ export async function fetchQuantGapFreePulse({
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Blind Live Gap Radar ("⚡ ¡GAP DETECTADO!" — zero ticker/direction leak before payment).
+ * Scans real live Binance vs. Hyperliquid perp funding/basis divergences, U.S. EIA 15y
+ * physical energy Z-Scores, and 14d SEC Form 4 insider clusters. Reports REAL magnitudes
+ * while redacting exact asset ticker, venue pair, insider identity, and Long/Short direction.
+ */
+export function buildBlindGapRadar(
+  doc,
+  realtimeOverlay,
+  { storeBaseUrl = "https://proofmarket-z9dq.onrender.com" } = {}
+) {
+  const blindSignals = [];
+  const t = doc?.telemetry || {};
+
+  // 1. Live Cross-Exchange Perp Funding & Mark Spread Gap (30s real-time cadence)
+  const binance = realtimeOverlay?.binancePerp || {};
+  const hl = realtimeOverlay?.hyperliquidPerp || {};
+  const pairs = [
+    ["BTCUSDT", "BTC"],
+    ["ETHUSDT", "ETH"],
+    ["SOLUSDT", "SOL"],
+  ];
+  let bestCryptoGap = null;
+  for (const [bSym, hlSym] of pairs) {
+    const bRow = binance[bSym];
+    const hRow = hl[hlSym];
+    if (!bRow || !hRow) continue;
+    const aprDiff = Math.abs(Number(bRow.annualizedAprPct || 0) - Number(hRow.annualizedAprPct || 0));
+    const avgPx = (Number(bRow.markPrice || 0) + Number(hRow.markPrice || 0)) / 2;
+    const basisBps = avgPx > 0 ? (Math.abs(Number(bRow.markPrice) - Number(hRow.markPrice)) / avgPx) * 10000 : 0;
+    const score = aprDiff + basisBps * 1.5;
+    if (!bestCryptoGap || score > bestCryptoGap.score) {
+      bestCryptoGap = {
+        aprDiff: Number(aprDiff.toFixed(2)),
+        basisBps: Number(basisBps.toFixed(2)),
+        score,
+      };
+    }
+  }
+  if (bestCryptoGap && (bestCryptoGap.aprDiff >= 0.5 || bestCryptoGap.basisBps >= 1.5)) {
+    const severity =
+      bestCryptoGap.aprDiff >= 10 || bestCryptoGap.basisBps >= 8
+        ? "HIGH"
+        : bestCryptoGap.aprDiff >= 3 || bestCryptoGap.basisBps >= 3
+          ? "MEDIUM"
+          : "WATCH";
+    blindSignals.push({
+      signalId: "GAP-CRYPTO-PERP-LIVE",
+      category: "LIVE_CRYPTO_PERP_FUNDING_AND_BASIS_GAP",
+      severity,
+      detectedAtUtc: realtimeOverlay?.realtimeFetchedAtUtc || new Date().toISOString(),
+      realMagnitudePreview: `${bestCryptoGap.aprDiff}% APR cross-venue funding divergence · ${bestCryptoGap.basisBps} bps mark-price gap`,
+      assetIdentity: "LOCKED_UNTIL_PAYMENT",
+      venueDirection: "LOCKED_UNTIL_PAYMENT",
+      exactMarkPrices: "LOCKED_UNTIL_PAYMENT",
+    });
+  }
+
+  // 2. Physical Energy Statistical Arbitrage Z-Score Gap (U.S. EIA 15y)
+  const spreads = t.verified_statistical_arbitrage_gaps || {};
+  const energyCandidates = [
+    spreads.brent_vs_wti_spread,
+    spreads.rbob_gasoline_vs_wti_crack,
+  ].filter((x) => x && Number.isFinite(Number(x.zscore_60d)));
+
+  let maxEnergyAbsZ = 0;
+  let maxEnergyWr = null;
+  let maxEnergyDate = null;
+  for (const s of energyCandidates) {
+    const az = Math.abs(Number(s.zscore_60d));
+    if (az >= maxEnergyAbsZ) {
+      maxEnergyAbsZ = az;
+      maxEnergyWr = s.reproducible_eia_15y_backtest?.win_rate_pct ?? null;
+      maxEnergyDate = s.as_of_date || null;
+    }
+  }
+  if (maxEnergyAbsZ >= 0.75) {
+    const severity = maxEnergyAbsZ >= 2.0 ? "HIGH" : maxEnergyAbsZ >= 1.25 ? "MEDIUM" : "WATCH";
+    blindSignals.push({
+      signalId: "GAP-PHYSICAL-ENERGY-EIA",
+      category: "PHYSICAL_ENERGY_STAT_ARB_SPREAD",
+      severity,
+      detectedAtUtc: maxEnergyDate || t.generated_at_utc || new Date().toISOString(),
+      realMagnitudePreview: `|60d Z-Score| = ${maxEnergyAbsZ.toFixed(2)}${maxEnergyWr ? ` · 15y EIA Win Rate ${maxEnergyWr}%` : ""}`,
+      assetIdentity: "LOCKED_UNTIL_PAYMENT",
+      spreadPairAndDirection: "LOCKED_UNTIL_PAYMENT",
+      exactSpotPrices: "LOCKED_UNTIL_PAYMENT",
+    });
+  }
+
+  // 3. SEC EDGAR Form 4 Open-Market Insider Flow Anomaly (14d)
+  const secList = Array.isArray(t.sec_edgar_form4_pulse_14d) ? t.sec_edgar_form4_pulse_14d : [];
+  const activeSecCount = secList.filter(
+    (item) => Number(item.open_market_buys_usd_14d || 0) >= 100000 || Number(item.form4_count_14d || 0) >= 3
+  ).length;
+  const totalForm4Filings = secList.reduce((acc, item) => acc + Number(item.form4_count_14d || 0), 0);
+  if (activeSecCount > 0 || totalForm4Filings > 0) {
+    const hasBigCashBuy = secList.some((item) => Number(item.open_market_buys_usd_14d || 0) >= 100000);
+    blindSignals.push({
+      signalId: "GAP-SEC-FORM4-CLUSTER",
+      category: "SEC_EDGAR_FORM4_INSIDER_FLOW",
+      severity: hasBigCashBuy ? "HIGH" : activeSecCount >= 2 ? "MEDIUM" : "WATCH",
+      detectedAtUtc: t.generated_at_utc || new Date().toISOString(),
+      realMagnitudePreview: `${totalForm4Filings} verified SEC Form 4 filings across ${activeSecCount || secList.length} tracked corporate cluster(s) (14d)`,
+      assetIdentity: "LOCKED_UNTIL_PAYMENT",
+      insiderNameAndRole: "LOCKED_UNTIL_PAYMENT",
+      exactUsdAndCodePOrS: "LOCKED_UNTIL_PAYMENT",
+    });
+  }
+
+  const rank = { HIGH: 3, MEDIUM: 2, WATCH: 1, CALM: 0 };
+  let highestSeverity = "CALM";
+  for (const s of blindSignals) {
+    if ((rank[s.severity] || 0) > (rank[highestSeverity] || 0)) {
+      highestSeverity = s.severity;
+    }
+  }
+
+  const gapDetected = blindSignals.length > 0;
+  const scannedAtUtc = new Date().toISOString();
+  const gapWindowHash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify({ ts: realtimeOverlay?.realtimeFetchedAtUtc || scannedAtUtc, blindSignals }))
+    .digest("hex")
+    .slice(0, 10);
+  const liveGapId = `GAP-${scannedAtUtc.slice(0, 16).replace(/[-:T]/g, "")}-${gapWindowHash}`;
+
+  return {
+    ok: true,
+    mode: "BLIND_LIVE_GAP_RADAR_FREE",
+    priceUsdc: 0,
+    store: "@quantgap",
+    liveGapId,
+    gapWindowTtlSeconds: 30,
+    ephemeralNotice:
+      "Each live gapId expires as real-time markets move (30s window). Unlocking reveals THIS live gap's exact asset, venue pair, and direction; future gaps require a new $0.05 USDC unlock or 1 credit from a 24h Pass.",
+    gapDetected,
+    statusBadge: gapDetected
+      ? `⚡ GAP DETECTADO [${liveGapId}] (${blindSignals.length} activo${blindSignals.length > 1 ? "s" : ""}) — IDENTIDAD BLOQUEADA`
+      : "MONITORING — NO ACTIVE GAP THRESHOLD TRIGGERED",
+    highestSeverity,
+    activeGapsCount: blindSignals.length,
+    scannedAtUtc,
+    canonicalSnapshotSha256: doc?.integrity?.sha256 || null,
+    redactionGuarantee:
+      "100% real live telemetry magnitudes. Exact ticker, asset identity, venue direction, spot prices, and SEC insider names are strictly redacted until Base Mainnet USDC settlement.",
+    blindSignals,
+    unlockNow: {
+      targetLiveGapId: liveGapId,
+      singleCall: {
+        tier: "SINGLE_CALL",
+        priceUsdc: 0.05,
+        callsIncluded: 1,
+        note: `Unlock exact identity & direction for ${liveGapId} right now ($0.05 USDC per live gap).`,
+      },
+      pass24h: {
+        tier: "PASS_24H",
+        priceUsdc: 0.3,
+        callsIncluded: 25,
+        validDuration: "24 hours",
+        note: "Automatic pm_pass_* key to unlock up to 25 different real-time gaps over 24h.",
+      },
+      mcpTool: "buy_quantgap_physical_macro_snapshot",
+      mcpEndpoint: `${storeBaseUrl}/s/quantgap/mcp`,
+      restFulfillEndpoint: `${storeBaseUrl}/api/x402/fulfill`,
+      storefrontUrl: `${storeBaseUrl}/@quantgap`,
+    },
+  };
+}
+
+export async function fetchQuantGapBlindGapRadar({
+  snapshotUrl = process.env.QUANTGAP_SNAPSHOT_URL || DEFAULT_QUANTGAP_SNAPSHOT_URL,
+  storeBaseUrl = "https://proofmarket-z9dq.onrender.com",
+  fetchImpl = fetch,
+  forceRefresh = false,
+} = {}) {
+  const now = Date.now();
+  let doc = cachedSnapshot;
+  if (forceRefresh || !doc || now - cachedAtMs >= CACHE_TTL_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetchImpl(snapshotUrl, {
+        headers: { "User-Agent": "ProofMarket-QuantGap-Radar/0.4" },
+        signal: controller.signal,
+      });
+      if (resp.ok) {
+        doc = await resp.json();
+        cachedSnapshot = doc;
+        cachedAtMs = now;
+      }
+    } catch {
+      /* continue with cached snapshot or live crypto overlay */
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const realtimeOverlay = await fetchRealtimeCryptoOverlay({ fetchImpl });
+  return buildBlindGapRadar(doc, realtimeOverlay, { storeBaseUrl });
 }

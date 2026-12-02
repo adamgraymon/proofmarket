@@ -2,11 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
+import { buildBlindGapRadar } from "../src/quantgapPulse.js";
 import { createProofMarketServer } from "../src/server.js";
 
-test("ProofMarket Red Team 36/36: proves 100% functional promise coverage, AES-256-GCM vault & canonical SHA-256", async () => {
+test("ProofMarket Red Team 40/40: proves 100% functional promise coverage, AES-256-GCM vault, x402 Base USDC & canonical SHA-256", async () => {
   const scorecard = await runProofMarketRedTeamBenchmark();
-  assert.equal(scorecard.summary.totalScenarios, 36);
+  assert.equal(scorecard.summary.totalScenarios, 40);
   const failed = scorecard.scenarios.filter((s) => !s.passed);
   assert.deepEqual(failed, [], `Failed scenarios: ${failed.map((f) => `${f.id}(${f.detail})`).join(", ")}`);
   assert.equal(scorecard.ok, true);
@@ -87,7 +88,19 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   assert.equal(scResp.headers.get("x-proofmarket-crypto"), "AES-256-GCM-SHA256-PQ-READY-V1");
   const sc = await scResp.json();
   assert.equal(sc.ok, true);
-  assert.equal(sc.summary.passedCount, 36);
+  assert.equal(sc.summary.passedCount, 40);
+
+  // 4c. x402 fulfill without payment returns HTTP 402 with 2 clean tiers (1x Single + 6x 24h Pass capped at 25 calls)
+  const x402QuoteResp = await fetch(`${base}/api/x402/fulfill`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ handle: "trustgate", productId: "veritas-full-mcp-dossier" }),
+  });
+  assert.equal(x402QuoteResp.status, 402);
+  const x402Quote = await x402QuoteResp.json();
+  assert.equal(x402Quote.hybridPaymentTiers.singleCall.priceUsdc, 0.25);
+  assert.equal(x402Quote.hybridPaymentTiers.pass24h.priceUsdc, 1.5);
+  assert.equal(x402Quote.hybridPaymentTiers.pass24h.callsIncluded, 25);
 
   // 4b. Official @trustgate store rejects unauthorized external product publishing (HTTP 403)
   const lockedAttempt = await fetch(`${base}/api/stores/trustgate/products`, {
@@ -147,4 +160,44 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   assert.ok(metricsResp.counters.translatorViews >= 1);
   assert.ok(metricsResp.counters.crossAiTranslations >= 1);
   assert.ok(metricsResp.counters.deepAuditRequests >= 1);
+});
+
+test("QuantGap Blind Live Gap Radar: detects real gaps with unique liveGapId and zero identity/ticker leak before payment", () => {
+  const sampleDoc = {
+    integrity: { sha256: "abc123" },
+    telemetry: {
+      generated_at_utc: "2026-12-02T22:00:00Z",
+      verified_statistical_arbitrage_gaps: {
+        brent_vs_wti_spread: {
+          as_of_date: "2026-11-24",
+          zscore_60d: -2.14,
+          reproducible_eia_15y_backtest: { win_rate_pct: 82.3 },
+        },
+      },
+      sec_edgar_form4_pulse_14d: [
+        { ticker: "NVDA", form4_count_14d: 4, open_market_buys_usd_14d: 450000, insider: "Secret Exec" },
+      ],
+    },
+  };
+  const sampleOverlay = {
+    realtimeFetchedAtUtc: "2026-12-02T22:15:30Z",
+    binancePerp: { BTCUSDT: { markPrice: 95120, annualizedAprPct: 18.5 } },
+    hyperliquidPerp: { BTC: { markPrice: 95050, annualizedAprPct: 6.2 } },
+  };
+  const radar = buildBlindGapRadar(sampleDoc, sampleOverlay);
+  assert.equal(radar.ok, true);
+  assert.equal(radar.gapDetected, true);
+  assert.ok(radar.liveGapId.startsWith("GAP-"));
+  assert.equal(radar.activeGapsCount, 3);
+  assert.equal(radar.highestSeverity, "HIGH");
+  assert.equal(radar.unlockNow.singleCall.priceUsdc, 0.05);
+  assert.equal(radar.unlockNow.pass24h.priceUsdc, 0.3);
+  assert.equal(radar.unlockNow.pass24h.callsIncluded, 25);
+
+  const serialized = JSON.stringify(radar);
+  assert.ok(!serialized.includes("NVDA"), "Blind radar must not leak SEC ticker before payment");
+  assert.ok(!serialized.includes("Secret Exec"), "Blind radar must not leak insider name before payment");
+  assert.ok(!serialized.includes("BTCUSDT") && !serialized.includes("BTC"), "Blind radar must not leak crypto ticker before payment");
+  assert.ok(!serialized.includes("95120"), "Blind radar must not leak exact mark price before payment");
+  assert.ok(!serialized.includes("brent_vs_wti"), "Blind radar must not leak energy spread name before payment");
 });

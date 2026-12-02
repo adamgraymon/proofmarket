@@ -422,10 +422,12 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           </div>
           ${
             store.handle === "quantgap"
-              ? `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <button class="btn" style="background:linear-gradient(135deg,#f59e0b,#ef4444);color:#0b1120;border:none;font-weight:700;box-shadow:0 0 18px rgba(245,158,11,0.35);" onclick="loadQuantGapBlindRadar()">⚡ ¡GAP DETECTADO! — Ver Radar Ciego (GRATIS)</button>
                   <button class="btn btn-primary" onclick="loadQuantGapFreePulse()">Try Live Physical Macro Pulse (FREE · 0 USDC)</button>
                   <a class="btn" href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">Reproduce 15y U.S. EIA Backtest on GitHub</a>
                 </div>
+                <div id="quantgapRadarBox"></div>
                 <div id="quantgapPulseBox"></div>`
               : ""
           }
@@ -471,6 +473,77 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           }
         </div>
       `;
+    }
+
+    async function loadQuantGapBlindRadar() {
+      const box = document.getElementById("quantgapRadarBox");
+      if (!box) return;
+      box.innerHTML = `<div class="status-box muted">⚡ Scanning live Binance/Hyperliquid perp spreads, U.S. EIA 15y gaps &amp; SEC Form 4 clusters...</div>`;
+      try {
+        const d = await fetch("/api/quantgap/gap-radar").then((r) => r.json());
+        if (!d.ok) {
+          box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)}</div>`;
+          return;
+        }
+        const sigs = Array.isArray(d.blindSignals) ? d.blindSignals : [];
+        box.innerHTML = `<div class="status-box" style="margin-top:10px;border:1px solid rgba(245,158,11,0.7);background:rgba(245,158,11,0.06);">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <span class="pill pill-amber" style="font-weight:700;">${esc(d.statusBadge)}</span>
+            <span class="pill">Window TTL: ${esc(d.gapWindowTtlSeconds)}s · Severity: ${esc(d.highestSeverity)}</span>
+          </div>
+          <div class="muted" style="margin-bottom:10px;">${esc(d.ephemeralNotice)}</div>
+          ${sigs
+            .map(
+              (s) => `<div class="card" style="margin-bottom:8px;padding:10px;border-color:rgba(245,158,11,0.35);">
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                  <strong class="mono">${esc(s.category)}</strong>
+                  <span class="pill ${s.severity === "HIGH" ? "pill-red" : "pill-amber"}">${esc(s.severity)}</span>
+                </div>
+                <div style="font-size:0.95rem;margin-bottom:6px;"><b>Real Magnitude:</b> ${esc(s.realMagnitudePreview)}</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <span class="pill">🔒 Asset / Ticker: LOCKED</span>
+                  <span class="pill">🔒 Direction (Long/Short): LOCKED</span>
+                  <span class="pill">🔒 Insider / Exact Prices: LOCKED</span>
+                </div>
+              </div>`
+            )
+            .join("")}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
+            <button class="btn btn-primary" onclick="requestQuote('quantgap','quantgap-physical-macro-snapshot')">🔓 Unlock ${esc(d.liveGapId)} ($0.05 Single · $0.30 25-Gap Key)</button>
+            <button class="btn" onclick="loadQuantGapBlindRadar()">🔄 Scan Next 30s Gap</button>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+            <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:240px;" placeholder="Paste Base Mainnet USDC txHash (0x...) or your unique pm_pass_* key..." />
+            <button class="btn btn-primary" onclick="redeemQuantGapKeyOrTx()">Unlock Live Gap Now</button>
+          </div>
+          <div id="gapUnlockOutput"></div>
+        </div>`;
+      } catch (err) {
+        box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
+      }
+    }
+
+    async function redeemQuantGapKeyOrTx() {
+      const out = document.getElementById("gapUnlockOutput");
+      const val = (document.getElementById("gapUnlockInput")?.value || "").trim();
+      if (!val || !out) return;
+      out.innerHTML = `<div class="status-box muted">Verifying Base Mainnet USDC receipt / unique pm_pass_* key...</div>`;
+      const payload = {
+        handle: "quantgap",
+        productId: "quantgap-physical-macro-snapshot",
+        ...(val.startsWith("pm_pass_") ? { accessPassKey: val } : { paymentTxHash: val }),
+      };
+      try {
+        const resp = await fetch("/api/x402/fulfill", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        out.innerHTML = `<div class="codebox mono" style="margin-top:8px;max-height:320px;overflow:auto;">${esc(JSON.stringify(data, null, 2))}</div>`;
+      } catch (err) {
+        out.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
+      }
     }
 
     async function loadQuantGapFreePulse() {

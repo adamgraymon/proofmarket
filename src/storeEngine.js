@@ -31,6 +31,7 @@ import {
   runMandatoryVeritasProductAudit,
   verifyVeritasNotaryActaOffline,
 } from "./veritasGate.js";
+import { buildHybridPricingTiers } from "./x402Fulfillment.js";
 
 export const PROOFMARKET_SELLER_TERMS_VERSION = "PROOFMARKET-SELLER-V1";
 export const PROOFMARKET_CREATOR_SHARE_PCT = 91;
@@ -784,6 +785,14 @@ export class ProofMarketStoreEngine {
         proofMarketFeeUsdc,
         proofMarketTreasuryWallet: PROOFMARKET_TREASURY_WALLET,
       },
+      hybridPaymentTiers: buildHybridPricingTiers(totalUsdc),
+      automaticFulfillment: {
+        restEndpoint: "/api/x402/fulfill",
+        mcpArgumentNames: ["paymentTxHash", "accessPassKey"],
+        httpHeaders: ["x-payment-tx-hash", "x-access-pass-key"],
+        instructions:
+          "Send Base Mainnet USDC (1x single call or 6x 24h Daily Pass capped at 25 calls) to creatorPayoutWallet, then resubmit with paymentTxHash (or reuse your pm_pass_* via accessPassKey) for instant unlocked real-time delivery.",
+      },
       escrowOption: {
         recommendedAboveUsdc: 5,
         veritasEscrowEndpoint: `${this.veritasBaseUrl}/mcp`,
@@ -814,7 +823,7 @@ export class ProofMarketStoreEngine {
         result: {
           protocolVersion: "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.1.0" },
+          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.4.0" },
           instructions: `${store.displayName} on ProofMarket (Verified by VERITAS-8183). Every tool exposes verified SHA-256 proofs and transparent 91%/9% x402 USDC checkout.`,
         },
       };
@@ -824,25 +833,55 @@ export class ProofMarketStoreEngine {
 
     const intactProducts = store.products.filter((p) => p.integrity.intact);
     if (method === "tools/list") {
-      const storeTools = intactProducts.map((p) => ({
-        name: `buy_${p.id.replace(/[^a-z0-9_]/gi, "_")}`,
-        description: `[${p.priceUsdc} USDC · VERITAS SHA-256 ${p.integrity.currentSha256.slice(0, 12)}] ${p.title} — ${p.description}`,
-        inputSchema: p.inputSchema || { type: "object", properties: {} },
-        annotations: { readOnlyHint: true, openWorldHint: true },
-      }));
-      if (store.handle === "quantgap") {
-        storeTools.unshift({
-          name: "get_quantgap_live_pulse_free",
-          description:
-            "[FREE · 0 USDC · Live U.S. EIA + SEC EDGAR Teaser] Call with {} to fetch live Cushing OK crude storage/roof shadow, 15y reproducible Brent/WTI & RBOB/WTI Z-Score regimes, and 14d SEC Form 4 insider signal flags (<20 ms, canonical SHA-256). Full USD insider amounts, VLCC flows & BTC funding APR unlock via buy_quantgap_physical_macro_snapshot ($0.05 USDC).",
+      const storeTools = intactProducts.map((p) => {
+        const baseProps = p.inputSchema?.properties || {};
+        return {
+          name: `buy_${p.id.replace(/[^a-z0-9_]/gi, "_")}`,
+          description: `[${p.priceUsdc} USDC · 1x Single / 6x 24h Pass (25 calls) · VERITAS SHA-256 ${p.integrity.currentSha256.slice(0, 12)}] ${p.title} — ${p.description}`,
           inputSchema: {
             type: "object",
             properties: {
-              refresh: { type: "boolean", description: "Optional: bypass 5-minute cache to fetch the latest snapshot." },
+              ...baseProps,
+              paymentTxHash: {
+                type: "string",
+                description: "Optional Base Mainnet USDC Transfer txHash (0x...) to verify on-chain and unlock full real-time deliverable immediately.",
+              },
+              accessPassKey: {
+                type: "string",
+                description: "Optional prepaid pm_pass_* key from a 6x 24h Daily Pass (max 25 calls) for instant delivery without new on-chain txs.",
+              },
             },
           },
-          annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-        });
+          annotations: { readOnlyHint: true, openWorldHint: true },
+        };
+      });
+      if (store.handle === "quantgap") {
+        storeTools.unshift(
+          {
+            name: "detect_live_market_gap_alert_free",
+            description:
+              "[FREE · 0 USDC · ⚡ LIVE GAP DETECTED RADAR (BLIND)] Scans live 30s Binance/Hyperliquid perp funding & basis divergences, U.S. EIA 15y physical energy spreads & SEC Form 4 clusters. Returns REAL active gap magnitudes and a unique ephemeral liveGapId while strictly REDACTING exact ticker, asset identity, insider name & Long/Short direction until unlocked via buy_quantgap_physical_macro_snapshot ($0.05 USDC per live gap or $0.30 USDC 24h 25-call pass).",
+            inputSchema: {
+              type: "object",
+              properties: {
+                refresh: { type: "boolean", description: "Optional: force fresh upstream telemetry fetch." },
+              },
+            },
+            annotations: { readOnlyHint: true, openWorldHint: true },
+          },
+          {
+            name: "get_quantgap_live_pulse_free",
+            description:
+              "[FREE · 0 USDC · Live U.S. EIA + SEC EDGAR Teaser] Call with {} to fetch live Cushing OK crude storage/roof shadow, 15y reproducible Brent/WTI & RBOB/WTI Z-Score regimes, and 14d SEC Form 4 insider signal flags (<20 ms, canonical SHA-256). Full USD insider amounts, VLCC flows & live funding gaps unlock via buy_quantgap_physical_macro_snapshot ($0.05 USDC single call / $0.30 USDC 24h pass).",
+            inputSchema: {
+              type: "object",
+              properties: {
+                refresh: { type: "boolean", description: "Optional: bypass 5-minute cache to fetch the latest snapshot." },
+              },
+            },
+            annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+          }
+        );
       }
       return {
         jsonrpc: "2.0",

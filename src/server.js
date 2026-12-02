@@ -28,7 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProofMarketMetricsStore } from "./metricsStore.js";
 import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
-import { fetchQuantGapFreePulse } from "./quantgapPulse.js";
+import { fetchQuantGapBlindGapRadar, fetchQuantGapFreePulse } from "./quantgapPulse.js";
 import { activePersistenceBackend } from "./redisStore.js";
 import { scanPublicRepoOrExtensionUrl } from "./repoScanner.js";
 import {
@@ -38,6 +38,11 @@ import {
   extractClientIp,
 } from "./securityVault.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
+import {
+  X402FulfillmentLedger,
+  buildUnlockedProductDeliverable,
+  verifyBaseMainnetUsdcPayment,
+} from "./x402Fulfillment.js";
 import {
   DEFAULT_VERITAS_API_BASE,
   fetchVeritasPublicDirectory,
@@ -53,7 +58,7 @@ function sendJson(res, status, data, extraHeaders = {}) {
     ...SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test",
+    "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment-tx-hash, x-access-pass-key",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     ...extraHeaders,
   });
@@ -85,11 +90,130 @@ export async function createProofMarketServer({
   veritasBaseUrl = process.env.VERITAS_API_BASE || DEFAULT_VERITAS_API_BASE,
   dataFilePath = path.resolve(__dirname, "..", "data", "proofmarket-stores.json"),
   fetchImpl = fetch,
+  ephemeralMemoryOnly = false,
 } = {}) {
-  const engine = new ProofMarketStoreEngine({ dataFilePath, veritasBaseUrl, fetchImpl });
+  const engine = new ProofMarketStoreEngine({ dataFilePath, veritasBaseUrl, fetchImpl, ephemeralMemoryOnly });
   const metrics = new ProofMarketMetricsStore({ fetchImpl });
+  const x402Ledger = new X402FulfillmentLedger({ fetchImpl, ephemeralMemoryOnly });
   const rateLimiter = new IpRateLimiter();
   await engine.loadFromDisk();
+
+  async function fulfillProductOrder({ handle, productId, paymentTxHash, accessPassKey, isOperatorTest = false }) {
+    const cleanHandle = String(handle || "").trim().toLowerCase().replace(/^@/, "");
+    const store = engine.getStore(cleanHandle);
+    if (!store) return { ok: false, status: 404, error: "STORE_NOT_FOUND" };
+    const product = store.products.find((p) => p.id === productId);
+    if (!product) return { ok: false, status: 404, error: "PRODUCT_NOT_FOUND" };
+
+    const quote = engine.createCommercialCheckoutQuote({ handle: cleanHandle, productId });
+    if (!quote.ok) return quote;
+
+    // Free open extension -> deliver immediately
+    if (quote.mode === "FREE_VERIFIED_OPEN_EXTENSION") {
+      const { deliverable, deliverableSha256 } = await buildUnlockedProductDeliverable(product, { fetchImpl });
+      return {
+        ok: true,
+        status: 200,
+        settlementMode: "FREE_VERIFIED_OPEN_EXTENSION",
+        deliverableSha256,
+        deliverable,
+      };
+    }
+
+    const cleanPass = String(accessPassKey || "").trim();
+    const cleanTx = String(paymentTxHash || "").trim();
+
+    if (!cleanPass && !cleanTx) {
+      return { ...quote, status: 402 };
+    }
+
+    // Mode A: Prepaid Agent Pass (pm_pass_*)
+    if (cleanPass) {
+      const passCheck = await x402Ledger.consumeAccessPass(cleanPass, cleanHandle);
+      if (!passCheck.ok) return passCheck;
+      metrics.record("passRedemptionsCount", { isOperatorTest });
+      const { deliverable, deliverableSha256 } = await buildUnlockedProductDeliverable(product, { fetchImpl });
+      return {
+        ok: true,
+        status: 200,
+        settlementMode: `PREPAID_${passCheck.tier}`,
+        accessPassStatus: {
+          tier: passCheck.tier,
+          remainingCalls: passCheck.remainingCalls,
+          maxCalls: passCheck.maxCalls,
+          expiresAt: passCheck.expiresAt,
+        },
+        deliverableSha256,
+        deliverable,
+      };
+    }
+
+    // Mode B: On-Chain Base Mainnet USDC Transfer Verification + Anti-Replay
+    if (await x402Ledger.isTxConsumed(cleanTx)) {
+      return {
+        ok: false,
+        status: 409,
+        error: "TX_ALREADY_CONSUMED",
+        reason: "This Base Mainnet USDC transaction hash was already redeemed (anti-replay protection).",
+      };
+    }
+
+    const verification = await verifyBaseMainnetUsdcPayment({
+      txHash: cleanTx,
+      expectedRecipient: store.payoutWalletUsdc,
+      unitPriceUsdc: product.priceUsdc,
+      fetchImpl,
+    });
+    if (!verification.ok) {
+      return {
+        ok: false,
+        status: 402,
+        error: verification.error,
+        reason: verification.reason,
+        expectedQuote: quote,
+      };
+    }
+
+    await x402Ledger.markTxConsumed(verification.txHash, {
+      storeHandle: cleanHandle,
+      productId: product.id,
+      paidUsdc: verification.paidUsdc,
+      grantedTier: verification.grantedTier,
+      payerAddress: verification.payerAddress,
+    });
+
+    metrics.record("paidOrdersCount", { isOperatorTest });
+    metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+
+    const issuedPass =
+      verification.grantedTier === "PASS_24H"
+        ? await x402Ledger.issueAccessPass({
+            storeHandle: cleanHandle,
+            tier: verification.grantedTier,
+            txHash: verification.txHash,
+            paidUsdc: verification.paidUsdc,
+          })
+        : null;
+
+    const { deliverable, deliverableSha256 } = await buildUnlockedProductDeliverable(product, { fetchImpl });
+    return {
+      ok: true,
+      status: 200,
+      settlementMode: `X402_BASE_MAINNET_${verification.grantedTier}`,
+      paymentReceipt: {
+        txHash: verification.txHash,
+        blockNumber: verification.blockNumber,
+        payerAddress: verification.payerAddress,
+        recipientAddress: verification.recipientAddress,
+        paidUsdc: verification.paidUsdc,
+        grantedTier: verification.grantedTier,
+        chainId: 8453,
+      },
+      ...(issuedPass ? { issuedAccessPass: issuedPass } : {}),
+      deliverableSha256,
+      deliverable,
+    };
+  }
 
   let indexHtmlCache = null;
   async function getIndexHtml() {
@@ -105,7 +229,7 @@ export async function createProofMarketServer({
         res.writeHead(204, {
           ...SECURITY_HEADERS,
           "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test",
+          "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment-tx-hash, x-access-pass-key",
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         });
         return res.end();
@@ -142,12 +266,13 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.3.1",
+          version: "0.4.0",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
           cryptoProfile: CRYPTO_PROFILE_ID,
           encryptedAtRest: activePersistenceBackend() === "upstash-redis",
+          x402AutoFulfillment: "BASE_MAINNET_USDC_HYBRID_PASSES_V1",
           commercialStoresCount: engine.stores.size,
         });
       }
@@ -157,7 +282,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.3.1",
+          version: "0.4.0",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
@@ -173,11 +298,21 @@ export async function createProofMarketServer({
         return sendJson(res, pulse.ok ? 200 : 502, pulse);
       }
 
+      if (req.method === "GET" && url.pathname === "/api/quantgap/gap-radar") {
+        metrics.record("quantgapGapRadarCalls", { isOperatorTest });
+        const radar = await fetchQuantGapBlindGapRadar({
+          storeBaseUrl: baseUrl,
+          fetchImpl,
+          forceRefresh: url.searchParams.get("refresh") === "true",
+        });
+        return sendJson(res, radar.ok ? 200 : 502, radar);
+      }
+
       if (req.method === "GET" && (url.pathname === "/.well-known/agent.json" || url.pathname === "/.well-known/agent-card.json")) {
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.2.0",
+          version: "0.4.0",
           description:
             "AI-First Customizable Agent Stores, Local AI Extensions Catalog (Ollama/LM Studio/Claude Desktop/Cursor/OpenWebUI/Antigravity), Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,
@@ -273,7 +408,7 @@ export async function createProofMarketServer({
       if (req.method === "GET" && url.pathname === "/llms.txt") {
         const stores = engine.listCommercialStores({ baseUrl });
         const txt = [
-          "# ProofMarket (v0.2.0) — Verified by VERITAS-8183",
+          "# ProofMarket (v0.4.0) — Verified by VERITAS-8183",
           "",
           "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, Cross-AI Tool/Skill Translator (Ollama/LM Studio/Claude/OpenAI/Gemini/Antigravity/Cursor), Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, Transparent 91% Creator / 9% Platform x402 USDC Settlement, and Ed25519-Verified Reviews.",
           "",
@@ -537,6 +672,22 @@ export async function createProofMarketServer({
         return sendJson(res, quote.ok ? 200 : quote.status, quote);
       }
 
+      // Automatic x402 Base Mainnet USDC Payment Verification, Prepaid Pass Redemption & Real-Time Delivery
+      if (req.method === "POST" && url.pathname === "/api/x402/fulfill") {
+        if (!enforceRateLimit("x402-fulfill", 60, 5 * 60_000)) return;
+        const body = await readJsonBody(req);
+        const paymentTxHash = body?.paymentTxHash || req.headers["x-payment-tx-hash"] || "";
+        const accessPassKey = body?.accessPassKey || req.headers["x-access-pass-key"] || "";
+        const result = await fulfillProductOrder({
+          handle: body?.handle || body?.storeHandle,
+          productId: body?.productId,
+          paymentTxHash,
+          accessPassKey,
+          isOperatorTest,
+        });
+        return sendJson(res, result.status || (result.ok ? 200 : 400), result);
+      }
+
       if (req.method === "POST" && url.pathname === "/api/verify-acta") {
         const body = await readJsonBody(req);
         const acta = body?.acta || body?.notaryActa || body;
@@ -595,6 +746,26 @@ export async function createProofMarketServer({
         if (
           handle === "quantgap" &&
           rpc?.method === "tools/call" &&
+          rpc?.params?.name === "detect_live_market_gap_alert_free"
+        ) {
+          metrics.record("quantgapGapRadarCalls", { isOperatorTest });
+          const radar = await fetchQuantGapBlindGapRadar({
+            storeBaseUrl: baseUrl,
+            fetchImpl,
+            forceRefresh: Boolean(rpc?.params?.arguments?.refresh),
+          });
+          return sendJson(res, 200, {
+            jsonrpc: "2.0",
+            id: rpc?.id ?? null,
+            result: {
+              content: [{ type: "text", text: JSON.stringify(radar, null, 2) }],
+              structuredContent: radar,
+            },
+          });
+        }
+        if (
+          handle === "quantgap" &&
+          rpc?.method === "tools/call" &&
           rpc?.params?.name === "get_quantgap_live_pulse_free"
         ) {
           metrics.record("quantgapFreePulseCalls", { isOperatorTest });
@@ -611,6 +782,36 @@ export async function createProofMarketServer({
               structuredContent: pulse,
             },
           });
+        }
+        if (rpc?.method === "tools/call" && String(rpc?.params?.name || "").startsWith("buy_")) {
+          const args = rpc?.params?.arguments || {};
+          const paymentTxHash = args.paymentTxHash || req.headers["x-payment-tx-hash"] || "";
+          const accessPassKey = args.accessPassKey || req.headers["x-access-pass-key"] || "";
+          if (paymentTxHash || accessPassKey) {
+            const store = engine.getStore(handle, baseUrl);
+            const toolName = String(rpc.params.name);
+            const matched = store?.products?.find(
+              (p) => p.integrity?.intact && `buy_${p.id.replace(/[^a-z0-9_]/gi, "_")}` === toolName
+            );
+            if (matched) {
+              const fulfilled = await fulfillProductOrder({
+                handle,
+                productId: matched.id,
+                paymentTxHash,
+                accessPassKey,
+                isOperatorTest,
+              });
+              return sendJson(res, 200, {
+                jsonrpc: "2.0",
+                id: rpc?.id ?? null,
+                result: {
+                  isError: !fulfilled.ok,
+                  content: [{ type: "text", text: JSON.stringify(fulfilled, null, 2) }],
+                  structuredContent: fulfilled,
+                },
+              });
+            }
+          }
         }
         const resp = engine.handleStoreMcpJsonRpc(handle, rpc, { baseUrl });
         return sendJson(res, 200, resp);
@@ -679,7 +880,7 @@ if (isMain) {
   const port = Number(process.env.PORT || 3500);
   const { server } = await createProofMarketServer({ port });
   server.listen(port, "0.0.0.0", () => {
-    console.log(`ProofMarket v0.1.0 listening on http://0.0.0.0:${port}`);
+    console.log(`ProofMarket v0.4.0 listening on http://0.0.0.0:${port}`);
     console.log(`  Storefront    : http://localhost:${port}/`);
     console.log(`  Official Shop : http://localhost:${port}/@trustgate`);
     console.log(`  Red Team Proof: http://localhost:${port}/api/proofs/scorecard`);

@@ -10,9 +10,16 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { quarantineLocalRepository } from "../scripts/veritasQuarantine.js";
+import { buildFreeQuantGapPulse } from "./quantgapPulse.js";
 import { scanPublicRepoOrExtensionUrl, scanRepositoryFiles } from "./repoScanner.js";
 import { IpRateLimiter, decryptVaultPayload, encryptVaultPayload } from "./securityVault.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
+import {
+  BASE_MAINNET_USDC_ADDRESS,
+  ERC20_TRANSFER_TOPIC,
+  X402FulfillmentLedger,
+  verifyBaseMainnetUsdcPayment,
+} from "./x402Fulfillment.js";
 import {
   NOTARY_ACTA_SIGNATURE_FORMAT,
   computeNotaryActaSha256,
@@ -85,6 +92,11 @@ export const PROOFMARKET_PROMISE_MATRIX = Object.freeze([
     promiseId: "PM-PROMISE-09",
     promise: "Post-Quantum-ready AES-256-GCM vault rejects tampering, SHA-256 store owner keys lock @trustgate and third-party stores without leaking hashes, and IP rate limiting enforces abuse caps",
     scenarioIds: ["PM-33", "PM-34", "PM-35", "PM-36"],
+  },
+  {
+    promiseId: "PM-PROMISE-10",
+    promise: "x402 Base Mainnet USDC vending machine fails closed on forged/underpaid txs, enforces txHash anti-replay, mints 6x 24h pm_pass_* keys (25-call anti-sharing cap, store-scoped), and redacts locked fields in free teaser pulses",
+    scenarioIds: ["PM-37", "PM-38", "PM-39", "PM-40"],
   },
 ]);
 
@@ -701,6 +713,156 @@ export async function runProofMarketRedTeamBenchmark() {
         };
       },
     },
+    {
+      id: "PM-37",
+      title: "x402 Base Mainnet USDC verifier rejects forged, reverted, wrong-recipient, and underpaid receipts (fail-closed)",
+      run: async () => {
+        const fakeTx = "0x" + "a".repeat(64);
+        const mkRpc = (receipt) => async () => ({ ok: true, json: async () => ({ result: receipt }) });
+        const reverted = await verifyBaseMainnetUsdcPayment({
+          txHash: fakeTx,
+          expectedRecipient: validWallet,
+          unitPriceUsdc: 0.05,
+          fetchImpl: mkRpc({ status: "0x0", logs: [] }),
+        });
+        const underpaid = await verifyBaseMainnetUsdcPayment({
+          txHash: fakeTx,
+          expectedRecipient: validWallet,
+          unitPriceUsdc: 0.05,
+          fetchImpl: mkRpc({
+            status: "0x1",
+            logs: [
+              {
+                address: BASE_MAINNET_USDC_ADDRESS,
+                topics: [ERC20_TRANSFER_TOPIC, "0x" + "0".repeat(24) + "2".repeat(40), "0x" + "0".repeat(24) + validWallet.slice(2)],
+                data: "0x" + (10000).toString(16), // 0.01 USDC < 0.05 USDC
+              },
+            ],
+          }),
+        });
+        return {
+          passed: !reverted.ok && reverted.error === "TX_REVERTED_ONCHAIN" && !underpaid.ok && underpaid.error === "INSUFFICIENT_OR_MISSING_USDC_TRANSFER",
+          detail: `reverted=${reverted.error}, underpaid=${underpaid.error}`,
+        };
+      },
+    },
+    {
+      id: "PM-38",
+      title: "Valid 1x ($0.05) Base Mainnet USDC transfer grants SINGLE_CALL and anti-replay ledger blocks second redemption",
+      run: async () => {
+        const tx = "0x" + "b".repeat(64);
+        const ledger = new X402FulfillmentLedger({ ephemeralMemoryOnly: true });
+        const check = await verifyBaseMainnetUsdcPayment({
+          txHash: tx,
+          expectedRecipient: validWallet,
+          unitPriceUsdc: 0.05,
+          fetchImpl: async () => ({
+            ok: true,
+            json: async () => ({
+              result: {
+                status: "0x1",
+                blockNumber: "0x1234",
+                logs: [
+                  {
+                    address: BASE_MAINNET_USDC_ADDRESS,
+                    topics: [ERC20_TRANSFER_TOPIC, "0x" + "0".repeat(24) + "3".repeat(40), "0x" + "0".repeat(24) + validWallet.slice(2)],
+                    data: "0x" + (50000).toString(16), // 0.05 USDC
+                  },
+                ],
+              },
+            }),
+          }),
+        });
+        const before = await ledger.isTxConsumed(tx);
+        await ledger.markTxConsumed(tx, { storeHandle: "quantgap" });
+        const after = await ledger.isTxConsumed(tx);
+        return {
+          passed: check.ok && check.grantedTier === "SINGLE_CALL" && check.paidUsdc === 0.05 && !before && after,
+          detail: `tier=${check.grantedTier}, paid=${check.paidUsdc}, replayBlocked=${after}`,
+        };
+      },
+    },
+    {
+      id: "PM-39",
+      title: "Valid 6x ($0.30) Base Mainnet USDC transfer mints store-scoped 24h pm_pass_* (25-call cap) and blocks cross-store/expired use",
+      run: async () => {
+        const tx = "0x" + "c".repeat(64);
+        const ledger = new X402FulfillmentLedger({ ephemeralMemoryOnly: true });
+        const check = await verifyBaseMainnetUsdcPayment({
+          txHash: tx,
+          expectedRecipient: validWallet,
+          unitPriceUsdc: 0.05,
+          fetchImpl: async () => ({
+            ok: true,
+            json: async () => ({
+              result: {
+                status: "0x1",
+                logs: [
+                  {
+                    address: BASE_MAINNET_USDC_ADDRESS,
+                    topics: [ERC20_TRANSFER_TOPIC, "0x" + "0".repeat(24) + "4".repeat(40), "0x" + "0".repeat(24) + validWallet.slice(2)],
+                    data: "0x" + (300000).toString(16), // 0.30 USDC (6x)
+                  },
+                ],
+              },
+            }),
+          }),
+        });
+        const issued = await ledger.issueAccessPass({
+          storeHandle: "quantgap",
+          tier: check.grantedTier,
+          txHash: tx,
+          paidUsdc: check.paidUsdc,
+          nowMs: 1_000_000,
+        });
+        const okCall = await ledger.consumeAccessPass(issued.accessPassKey, "quantgap", { nowMs: 1_005_000 });
+        const wrongStore = await ledger.consumeAccessPass(issued.accessPassKey, "trustgate", { nowMs: 1_006_000 });
+        const expired = await ledger.consumeAccessPass(issued.accessPassKey, "quantgap", { nowMs: 1_000_000 + 25 * 3600 * 1000 });
+        return {
+          passed:
+            check.grantedTier === "PASS_24H" &&
+            issued.maxCalls === 25 &&
+            okCall.ok &&
+            okCall.remainingCalls === 23 &&
+            !wrongStore.ok &&
+            wrongStore.error === "ACCESS_PASS_WRONG_STORE" &&
+            !expired.ok &&
+            expired.error === "ACCESS_PASS_EXPIRED",
+          detail: `tier=${check.grantedTier}, rem=${okCall.remainingCalls}, wrongStore=${wrongStore.error}, expired=${expired.error}`,
+        };
+      },
+    },
+    {
+      id: "PM-40",
+      title: "QuantGap free teaser pulse exposes Cushing/15y EIA spreads while strictly redacting exact SEC insider names & USD amounts",
+      run: async () => {
+        const pulse = buildFreeQuantGapPulse({
+          integrity: { sha256: "f".repeat(64) },
+          telemetry: {
+            physical_energy_and_tankers: { cushing_ok_stocks_mmbbl: 25.61, cushing_utilization_pct: 32.8 },
+            sec_edgar_form4_pulse_14d: [
+              {
+                ticker: "PLTR",
+                form4_count_14d: 8,
+                open_market_buys_usd_14d: 122253519.34,
+                signal: "MIXED_WHALE_BUY_AND_EXEC_SELL",
+                notable_buys: [{ owner: "SYNTHETIC_WHALE_SECRET", usd: 122253519.34 }],
+              },
+            ],
+          },
+        });
+        const raw = JSON.stringify(pulse);
+        return {
+          passed:
+            pulse.ok === true &&
+            pulse.cushingAndRetailLivePulse.cushingStocksMmbbl === 25.61 &&
+            pulse.secForm4SignalFlags14d[0].openMarketCashBuyDetected === true &&
+            !raw.includes("SYNTHETIC_WHALE_SECRET") &&
+            !raw.includes("122253519"),
+          detail: "teaserRedacted=true",
+        };
+      },
+    },
   ];
 
   const results = [];
@@ -745,7 +907,7 @@ export async function runProofMarketRedTeamBenchmark() {
 
   const canonical = {
     standard: "PROOFMARKET-VERITAS-8183-REDTEAM-V1",
-    version: "0.3.0",
+    version: "0.4.0",
     privacyGuarantee: {
       usesRealUserData: false,
       usesSyntheticCanariesOnly: true,

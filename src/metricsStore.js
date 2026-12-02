@@ -21,6 +21,10 @@ const DEFAULT_COUNTERS = Object.freeze([
   "storesCreated",
   "productsPublished",
   "quantgapFreePulseCalls",
+  "quantgapGapRadarCalls",
+  "paidOrdersCount",
+  "passRedemptionsCount",
+  "paidUsdcMicroUnits",
   "operatorTests",
 ]);
 
@@ -34,10 +38,11 @@ export class ProofMarketMetricsStore {
     this.recentScannedTargets = [];
   }
 
-  record(metricName, { isOperatorTest = false, scannedTarget = null } = {}) {
+  record(metricName, { isOperatorTest = false, scannedTarget = null, incrementBy = 1 } = {}) {
     const field = isOperatorTest ? "operatorTests" : metricName;
+    const delta = isOperatorTest ? 1 : Math.max(1, Math.round(Number(incrementBy) || 1));
     if (!(field in this.memory)) this.memory[field] = 0;
-    this.memory[field] += 1;
+    this.memory[field] += delta;
 
     if (scannedTarget && !isOperatorTest) {
       const clean = String(scannedTarget).slice(0, 180);
@@ -46,7 +51,7 @@ export class ProofMarketMetricsStore {
     }
 
     if (activePersistenceBackend() === "upstash-redis") {
-      runUpstashCommandWithMeta(["HINCRBY", REDIS_METRICS_KEY, field, 1], { fetchImpl: this.fetchImpl })
+      runUpstashCommandWithMeta(["HINCRBY", REDIS_METRICS_KEY, field, delta], { fetchImpl: this.fetchImpl })
         .then((res) => {
           if (!res.ok) {
             this.writeErrors += 1;
@@ -80,8 +85,10 @@ export class ProofMarketMetricsStore {
       }
     }
     const totalActivity = Object.entries(counters)
-      .filter(([k]) => k !== "operatorTests" && !k.startsWith("store:"))
+      .filter(([k]) => k !== "operatorTests" && k !== "paidUsdcMicroUnits" && !k.startsWith("store:"))
       .reduce((acc, [, v]) => acc + Number(v || 0), 0);
+
+    const totalUsdcSettled = Number(((Number(counters.paidUsdcMicroUnits || 0)) / 1e6).toFixed(6));
 
     const byStore = {};
     for (const [k, v] of Object.entries(counters)) {
@@ -104,6 +111,11 @@ export class ProofMarketMetricsStore {
       lastWriteErrorCode: this.lastWriteErrorCode,
       startedAt: this.startedAt,
       totalExternalActions: totalActivity,
+      revenueSummary: {
+        paidOrdersCount: Number(counters.paidOrdersCount || 0),
+        passRedemptionsCount: Number(counters.passRedemptionsCount || 0),
+        totalUsdcSettled,
+      },
       counters: globalCounters,
       byStore,
       recentScannedTargets: this.recentScannedTargets,
