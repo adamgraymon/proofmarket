@@ -29,7 +29,8 @@ const REDIS_USED_TX_KEY = "proofmarket:x402:used-txs:v1";
 const REDIS_PASSES_KEY = "proofmarket:x402:passes:v1";
 
 const PASS_TIERS = Object.freeze({
-  PASS_24H: { multiplier: 6, maxCalls: 25, ttlMs: 24 * 60 * 60 * 1000, label: "24h Daily Agent Pass (max 25 calls)" },
+  PASS_PACK_5: { multiplier: 3, maxCalls: 5, ttlMs: 24 * 60 * 60 * 1000, label: "5-Gap Starter Key (24h · max 5 unlocks)" },
+  PASS_24H: { multiplier: 6, maxCalls: 25, ttlMs: 24 * 60 * 60 * 1000, label: "25-Gap Daily Pro Key (24h · max 25 unlocks)" },
 });
 
 function round6(n) {
@@ -44,14 +45,21 @@ export function buildHybridPricingTiers(unitPriceUsdc) {
       priceUsdc: unit,
       callsIncluded: 1,
       validDuration: "single-delivery",
-      description: "Pay once via Base Mainnet USDC for 1 immediate unlocked real-time delivery (anti-replay txHash).",
+      description: "Pay 1x via Base Mainnet USDC to unlock THIS live gap immediately (anti-replay txHash).",
+    },
+    pack5Gaps: {
+      tier: "PASS_PACK_5",
+      priceUsdc: round6(unit * PASS_TIERS.PASS_PACK_5.multiplier),
+      callsIncluded: PASS_TIERS.PASS_PACK_5.maxCalls,
+      validDuration: "24 hours",
+      description: "Send 3x in one USDC tx to receive a unique pm_pass_* key for up to 5 real-time gap unlocks over 24h.",
     },
     pass24h: {
       tier: "PASS_24H",
       priceUsdc: round6(unit * PASS_TIERS.PASS_24H.multiplier),
       callsIncluded: PASS_TIERS.PASS_24H.maxCalls,
       validDuration: "24 hours",
-      description: "Send 6x in one USDC tx to receive an automatic pm_pass_* key for up to 25 real-time calls over 24h (anti-sharing cap).",
+      description: "Send 6x in one USDC tx to receive a unique pm_pass_* key for up to 25 real-time gap unlocks over 24h (anti-sharing cap).",
     },
   };
 }
@@ -147,7 +155,13 @@ export async function verifyBaseMainnetUsdcPayment({
 
   const paidUsdc = round6(Number(matchedUnits) / 1e6);
   const tier24hUnits = requiredUnits * BigInt(PASS_TIERS.PASS_24H.multiplier);
-  const grantedTier = matchedUnits >= tier24hUnits ? "PASS_24H" : "SINGLE_CALL";
+  const tierPack5Units = requiredUnits * BigInt(PASS_TIERS.PASS_PACK_5.multiplier);
+  const grantedTier =
+    matchedUnits >= tier24hUnits
+      ? "PASS_24H"
+      : matchedUnits >= tierPack5Units
+        ? "PASS_PACK_5"
+        : "SINGLE_CALL";
 
   return {
     ok: true,
@@ -291,7 +305,9 @@ export class X402FulfillmentLedger {
   }
 }
 
-// 30-second micro-cache for real-time crypto funding & mark prices overlay
+export const TRACKED_PERP_ASSETS = Object.freeze(["BTC", "ETH", "SOL", "XRP", "DOGE", "AVAX", "LINK", "ADA"]);
+
+// 30-second micro-cache for real-time US-accessible multi-venue crypto perp funding & mark prices
 let cachedRealtime = null;
 let cachedRealtimeAtMs = 0;
 
@@ -304,26 +320,62 @@ export async function fetchRealtimeCryptoOverlay({ fetchImpl = fetch } = {}) {
   const overlay = {
     realtimeFetchedAtUtc: new Date(now).toISOString(),
     refreshCadenceSeconds: 30,
-    binancePerp: {},
+    trackedAssets: [...TRACKED_PERP_ASSETS],
+    venuesQueried: ["hyperliquid", "dydx_v4", "kraken_futures"],
     hyperliquidPerp: {},
+    dydxPerp: {},
+    krakenFuturesPerp: {},
   };
 
   await Promise.all([
     (async () => {
       try {
-        const resp = await fetchImpl("https://fapi.binance.com/fapi/v1/premiumIndex", {
-          signal: AbortSignal.timeout(4000),
+        const resp = await fetchImpl("https://api.hyperliquid.xyz/info", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "metaAndAssetCtxs" }),
+          signal: AbortSignal.timeout(4500),
         });
         if (!resp.ok) return;
-        const rows = await resp.json();
-        for (const sym of ["BTCUSDT", "ETHUSDT", "SOLUSDT"]) {
-          const r = Array.isArray(rows) ? rows.find((x) => x.symbol === sym) : null;
-          if (r) {
-            const fr8h = Number(r.lastFundingRate);
-            overlay.binancePerp[sym] = {
-              markPrice: Number(Number(r.markPrice).toFixed(2)),
-              funding8hPct: Number((fr8h * 100).toFixed(4)),
-              annualizedAprPct: Number((fr8h * 3 * 365 * 100).toFixed(2)),
+        const hl = await resp.json();
+        const universe = hl?.[0]?.universe || [];
+        const ctxs = hl?.[1] || [];
+        for (const coin of TRACKED_PERP_ASSETS) {
+          const idx = universe.findIndex((u) => u.name === coin);
+          if (idx >= 0 && ctxs[idx]) {
+            const px = Number(ctxs[idx].markPx);
+            const fr1h = Number(ctxs[idx].funding);
+            if (Number.isFinite(px) && px > 0 && Number.isFinite(fr1h)) {
+              overlay.hyperliquidPerp[coin] = {
+                markPrice: Number(px.toFixed(px >= 100 ? 2 : 5)),
+                funding1hPct: Number((fr1h * 100).toFixed(5)),
+                annualizedAprPct: Number((fr1h * 24 * 365 * 100).toFixed(2)),
+              };
+            }
+          }
+        }
+      } catch {
+        /* non-fatal */
+      }
+    })(),
+    (async () => {
+      try {
+        const resp = await fetchImpl("https://indexer.dydx.trade/v4/perpetualMarkets", {
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!resp.ok) return;
+        const dy = await resp.json();
+        const markets = dy?.markets || {};
+        for (const coin of TRACKED_PERP_ASSETS) {
+          const m = markets[`${coin}-USD`];
+          if (!m) continue;
+          const px = Number(m.oraclePrice);
+          const fr1h = Number(m.nextFundingRate);
+          if (Number.isFinite(px) && px > 0 && Number.isFinite(fr1h)) {
+            overlay.dydxPerp[coin] = {
+              markPrice: Number(px.toFixed(px >= 100 ? 2 : 5)),
+              funding1hPct: Number((fr1h * 100).toFixed(5)),
+              annualizedAprPct: Number((fr1h * 24 * 365 * 100).toFixed(2)),
             };
           }
         }
@@ -333,24 +385,26 @@ export async function fetchRealtimeCryptoOverlay({ fetchImpl = fetch } = {}) {
     })(),
     (async () => {
       try {
-        const resp = await fetchImpl("https://api.hyperliquid.xyz/info", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "metaAndAssetCtxs" }),
-          signal: AbortSignal.timeout(4000),
+        const resp = await fetchImpl("https://futures.kraken.com/derivatives/api/v3/tickers", {
+          signal: AbortSignal.timeout(4500),
         });
         if (!resp.ok) return;
-        const hl = await resp.json();
-        const universe = hl?.[0]?.universe || [];
-        const ctxs = hl?.[1] || [];
-        for (const coin of ["BTC", "ETH", "SOL"]) {
-          const idx = universe.findIndex((u) => u.name === coin);
-          if (idx >= 0 && ctxs[idx]) {
-            const fr1h = Number(ctxs[idx].funding);
-            overlay.hyperliquidPerp[coin] = {
-              markPrice: Number(Number(ctxs[idx].markPx).toFixed(2)),
-              funding1hPct: Number((fr1h * 100).toFixed(5)),
-              annualizedAprPct: Number((fr1h * 24 * 365 * 100).toFixed(2)),
+        const kr = await resp.json();
+        const tickers = Array.isArray(kr?.tickers) ? kr.tickers : [];
+        const bySym = Object.fromEntries(tickers.filter((t) => t.tag === "perpetual").map((t) => [t.symbol, t]));
+        for (const coin of TRACKED_PERP_ASSETS) {
+          const sym = coin === "BTC" ? "PF_XBTUSD" : `PF_${coin}USD`;
+          const t = bySym[sym];
+          if (!t) continue;
+          const px = Number(t.markPrice);
+          const frAbs1h = Number(t.fundingRate);
+          if (Number.isFinite(px) && px > 0 && Number.isFinite(frAbs1h)) {
+            const frRel1h = frAbs1h / px;
+            overlay.krakenFuturesPerp[coin] = {
+              symbol: sym,
+              markPrice: Number(px.toFixed(px >= 100 ? 2 : 5)),
+              funding1hPct: Number((frRel1h * 100).toFixed(5)),
+              annualizedAprPct: Number((frRel1h * 24 * 365 * 100).toFixed(2)),
             };
           }
         }
@@ -363,6 +417,63 @@ export async function fetchRealtimeCryptoOverlay({ fetchImpl = fetch } = {}) {
   cachedRealtime = overlay;
   cachedRealtimeAtMs = now;
   return { ...overlay, servedFrom30sCache: false };
+}
+
+/**
+ * Computes cross-venue perp funding & mark-price arbitrage gaps across Hyperliquid, dYdX v4 & Kraken Futures.
+ */
+export function computeMultiVenueCryptoGaps(realtimeOverlay) {
+  if (!realtimeOverlay) return [];
+  const venueMaps = [
+    ["HYPERLIQUID", realtimeOverlay.hyperliquidPerp || {}],
+    ["DYDX_V4", realtimeOverlay.dydxPerp || {}],
+    ["KRAKEN_FUTURES", realtimeOverlay.krakenFuturesPerp || {}],
+  ];
+
+  const gaps = [];
+  for (const coin of TRACKED_PERP_ASSETS) {
+    const quotes = [];
+    for (const [venue, map] of venueMaps) {
+      const q = map[coin];
+      if (q && Number.isFinite(Number(q.markPrice)) && Number(q.markPrice) > 0) {
+        quotes.push({ venue, markPrice: Number(q.markPrice), annualizedAprPct: Number(q.annualizedAprPct || 0) });
+      }
+    }
+    if (quotes.length < 2) continue;
+
+    // Best funding carry pair (short highest APR venue, long lowest APR venue)
+    const byApr = [...quotes].sort((a, b) => b.annualizedAprPct - a.annualizedAprPct);
+    const highApr = byApr[0];
+    const lowApr = byApr[byApr.length - 1];
+    const fundingAprDivergencePct = Number((highApr.annualizedAprPct - lowApr.annualizedAprPct).toFixed(2));
+
+    // Widest mark-price spread across venues
+    const byPx = [...quotes].sort((a, b) => b.markPrice - a.markPrice);
+    const highPx = byPx[0];
+    const lowPx = byPx[byPx.length - 1];
+    const avgPx = (highPx.markPrice + lowPx.markPrice) / 2;
+    const markSpreadBps = avgPx > 0 ? Number((((highPx.markPrice - lowPx.markPrice) / avgPx) * 10000).toFixed(2)) : 0;
+
+    gaps.push({
+      asset: coin,
+      venuesCount: quotes.length,
+      fundingAprDivergencePct,
+      shortFundingVenue: highApr.venue,
+      shortFundingAprPct: highApr.annualizedAprPct,
+      longFundingVenue: lowApr.venue,
+      longFundingAprPct: lowApr.annualizedAprPct,
+      fundingCarryDirection: `SHORT_${coin}_${highApr.venue} / LONG_${coin}_${lowApr.venue}`,
+      markSpreadBps,
+      highestMarkVenue: highPx.venue,
+      highestMarkPrice: highPx.markPrice,
+      lowestMarkVenue: lowPx.venue,
+      lowestMarkPrice: lowPx.markPrice,
+      compositeScore: Number((fundingAprDivergencePct + markSpreadBps * 1.25).toFixed(2)),
+    });
+  }
+
+  gaps.sort((a, b) => b.compositeScore - a.compositeScore);
+  return gaps;
 }
 
 /**
@@ -387,42 +498,16 @@ export async function buildUnlockedProductDeliverable(product, { fetchImpl = fet
       ? await fetchRealtimeCryptoOverlay({ fetchImpl })
       : null;
 
-  // Compute unlocked live gap breakdown (exact tickers, venues & statistical direction) for paid delivery
-  let unlockedLiveGaps = null;
-  if (realtimeOverlay) {
-    const cryptoGaps = [];
-    for (const [bSym, hlSym] of [
-      ["BTCUSDT", "BTC"],
-      ["ETHUSDT", "ETH"],
-      ["SOLUSDT", "SOL"],
-    ]) {
-      const b = realtimeOverlay.binancePerp?.[bSym];
-      const h = realtimeOverlay.hyperliquidPerp?.[hlSym];
-      if (!b || !h) continue;
-      const aprDiff = Number((b.annualizedAprPct - h.annualizedAprPct).toFixed(2));
-      const avgPx = (b.markPrice + h.markPrice) / 2;
-      const basisBps = avgPx > 0 ? Number((((b.markPrice - h.markPrice) / avgPx) * 10000).toFixed(2)) : 0;
-      cryptoGaps.push({
-        asset: hlSym,
-        binanceMarkPrice: b.markPrice,
-        hyperliquidMarkPrice: h.markPrice,
-        markSpreadBpsBinanceMinusHl: basisBps,
-        binanceFundingAprPct: b.annualizedAprPct,
-        hyperliquidFundingAprPct: h.annualizedAprPct,
-        fundingAprDivergencePct: Number(Math.abs(aprDiff).toFixed(2)),
-        fundingCarryDirection:
-          aprDiff >= 0
-            ? `SHORT_${bSym}_BINANCE_PERP / LONG_${hlSym}_HYPERLIQUID_PERP`
-            : `SHORT_${hlSym}_HYPERLIQUID_PERP / LONG_${bSym}_BINANCE_PERP`,
-      });
-    }
-    cryptoGaps.sort((a, b) => b.fundingAprDivergencePct - a.fundingAprDivergencePct);
-    unlockedLiveGaps = {
-      unlockedAtUtc: realtimeOverlay.realtimeFetchedAtUtc,
-      topCryptoPerpGaps: cryptoGaps,
-      note: "Exact live asset identities, venue prices & carry directions unlocked exclusively after verified USDC payment or active 24h Pass.",
-    };
-  }
+  const cryptoGaps = realtimeOverlay ? computeMultiVenueCryptoGaps(realtimeOverlay) : [];
+  const unlockedLiveGaps = realtimeOverlay
+    ? {
+        unlockedAtUtc: realtimeOverlay.realtimeFetchedAtUtc,
+        venuesScanned: realtimeOverlay.venuesQueried,
+        assetsScannedCount: TRACKED_PERP_ASSETS.length,
+        topCryptoPerpGaps: cryptoGaps,
+        note: "Exact live asset identities, venue prices & carry directions across Hyperliquid, dYdX v4 & Kraken Futures unlocked exclusively after verified USDC payment or active unique pm_pass_* key.",
+      }
+    : null;
 
   const deliverable = {
     productId: product.id,

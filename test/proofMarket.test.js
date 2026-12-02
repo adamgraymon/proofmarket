@@ -99,6 +99,8 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   assert.equal(x402QuoteResp.status, 402);
   const x402Quote = await x402QuoteResp.json();
   assert.equal(x402Quote.hybridPaymentTiers.singleCall.priceUsdc, 0.25);
+  assert.equal(x402Quote.hybridPaymentTiers.pack5Gaps.priceUsdc, 0.75);
+  assert.equal(x402Quote.hybridPaymentTiers.pack5Gaps.callsIncluded, 5);
   assert.equal(x402Quote.hybridPaymentTiers.pass24h.priceUsdc, 1.5);
   assert.equal(x402Quote.hybridPaymentTiers.pass24h.callsIncluded, 25);
 
@@ -181,8 +183,18 @@ test("QuantGap Blind Live Gap Radar: detects real gaps with unique liveGapId and
   };
   const sampleOverlay = {
     realtimeFetchedAtUtc: "2026-12-02T22:15:30Z",
-    binancePerp: { BTCUSDT: { markPrice: 95120, annualizedAprPct: 18.5 } },
-    hyperliquidPerp: { BTC: { markPrice: 95050, annualizedAprPct: 6.2 } },
+    venuesQueried: ["hyperliquid", "dydx_v4", "kraken_futures"],
+    hyperliquidPerp: {
+      BTC: { markPrice: 59356, annualizedAprPct: 10.95 },
+      ADA: { markPrice: 0.14582, annualizedAprPct: -18.1 },
+    },
+    dydxPerp: {
+      BTC: { markPrice: 59307, annualizedAprPct: 28.72 },
+      ADA: { markPrice: 0.1458, annualizedAprPct: 0.0 },
+    },
+    krakenFuturesPerp: {
+      BTC: { markPrice: 59292, annualizedAprPct: 4.01 },
+    },
   };
   const radar = buildBlindGapRadar(sampleDoc, sampleOverlay);
   assert.equal(radar.ok, true);
@@ -191,13 +203,16 @@ test("QuantGap Blind Live Gap Radar: detects real gaps with unique liveGapId and
   assert.equal(radar.activeGapsCount, 3);
   assert.equal(radar.highestSeverity, "HIGH");
   assert.equal(radar.unlockNow.singleCall.priceUsdc, 0.05);
+  assert.equal(radar.unlockNow.pack5Gaps.priceUsdc, 0.15);
+  assert.equal(radar.unlockNow.pack5Gaps.callsIncluded, 5);
   assert.equal(radar.unlockNow.pass24h.priceUsdc, 0.3);
   assert.equal(radar.unlockNow.pass24h.callsIncluded, 25);
 
   const serialized = JSON.stringify(radar);
-  assert.ok(!serialized.includes("NVDA"), "Blind radar must not leak SEC ticker before payment");
+  assert.ok(!/\bNVDA\b/.test(serialized), "Blind radar must not leak SEC ticker before payment");
   assert.ok(!serialized.includes("Secret Exec"), "Blind radar must not leak insider name before payment");
-  assert.ok(!serialized.includes("BTCUSDT") && !serialized.includes("BTC"), "Blind radar must not leak crypto ticker before payment");
-  assert.ok(!serialized.includes("95120"), "Blind radar must not leak exact mark price before payment");
+  assert.ok(!/\b(BTC|ADA)\b/.test(serialized), "Blind radar must not leak crypto tickers before payment");
+  assert.ok(!serialized.includes("59356") && !serialized.includes("59292"), "Blind radar must not leak exact mark prices before payment");
+  assert.ok(!serialized.includes("HYPERLIQUID") && !serialized.includes("DYDX"), "Blind radar must not leak venue direction before payment");
   assert.ok(!serialized.includes("brent_vs_wti"), "Blind radar must not leak energy spread name before payment");
 });

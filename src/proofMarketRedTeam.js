@@ -907,7 +907,7 @@ export async function runProofMarketRedTeamBenchmark() {
 
   const canonical = {
     standard: "PROOFMARKET-VERITAS-8183-REDTEAM-V1",
-    version: "0.4.0",
+    version: "0.4.1",
     privacyGuarantee: {
       usesRealUserData: false,
       usesSyntheticCanariesOnly: true,

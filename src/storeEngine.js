@@ -823,7 +823,7 @@ export class ProofMarketStoreEngine {
         result: {
           protocolVersion: "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.4.0" },
+          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.4.1" },
           instructions: `${store.displayName} on ProofMarket (Verified by VERITAS-8183). Every tool exposes verified SHA-256 proofs and transparent 91%/9% x402 USDC checkout.`,
         },
       };
@@ -837,7 +837,7 @@ export class ProofMarketStoreEngine {
         const baseProps = p.inputSchema?.properties || {};
         return {
           name: `buy_${p.id.replace(/[^a-z0-9_]/gi, "_")}`,
-          description: `[${p.priceUsdc} USDC · 1x Single / 6x 24h Pass (25 calls) · VERITAS SHA-256 ${p.integrity.currentSha256.slice(0, 12)}] ${p.title} — ${p.description}`,
+          description: `[${p.priceUsdc} USDC · 1x Single / 3x 5-Gap Key / 6x 25-Gap 24h Key · VERITAS SHA-256 ${p.integrity.currentSha256.slice(0, 12)}] ${p.title} — ${p.description}`,
           inputSchema: {
             type: "object",
             properties: {
@@ -848,7 +848,7 @@ export class ProofMarketStoreEngine {
               },
               accessPassKey: {
                 type: "string",
-                description: "Optional prepaid pm_pass_* key from a 6x 24h Daily Pass (max 25 calls) for instant delivery without new on-chain txs.",
+                description: "Optional unique pm_pass_* key from a 3x (5-gap) or 6x (25-gap) 24h USDC pack for instant unlocks without new on-chain txs.",
               },
             },
           },
@@ -860,7 +860,7 @@ export class ProofMarketStoreEngine {
           {
             name: "detect_live_market_gap_alert_free",
             description:
-              "[FREE · 0 USDC · ⚡ LIVE GAP DETECTED RADAR (BLIND)] Scans live 30s Binance/Hyperliquid perp funding & basis divergences, U.S. EIA 15y physical energy spreads & SEC Form 4 clusters. Returns REAL active gap magnitudes and a unique ephemeral liveGapId while strictly REDACTING exact ticker, asset identity, insider name & Long/Short direction until unlocked via buy_quantgap_physical_macro_snapshot ($0.05 USDC per live gap or $0.30 USDC 24h 25-call pass).",
+              "[FREE · 0 USDC · ⚡ LIVE GAP DETECTED RADAR (BLIND)] Scans 8 live perp assets across Hyperliquid, dYdX v4 & Kraken Futures (30s refresh) plus U.S. EIA 15y physical energy spreads & SEC Form 4 clusters. Returns REAL active gap magnitudes and a unique ephemeral liveGapId while strictly REDACTING exact ticker, asset identity, venue pair, insider name & Long/Short direction until unlocked via buy_quantgap_physical_macro_snapshot ($0.05 1 gap · $0.15 5-gap key · $0.30 25-gap 24h key).",
             inputSchema: {
               type: "object",
               properties: {

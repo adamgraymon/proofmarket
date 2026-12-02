@@ -478,7 +478,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
     async function loadQuantGapBlindRadar() {
       const box = document.getElementById("quantgapRadarBox");
       if (!box) return;
-      box.innerHTML = `<div class="status-box muted">⚡ Scanning live Binance/Hyperliquid perp spreads, U.S. EIA 15y gaps &amp; SEC Form 4 clusters...</div>`;
+      box.innerHTML = `<div class="status-box muted">⚡ Scanning 8 live perp assets across Hyperliquid, dYdX v4 &amp; Kraken Futures + U.S. EIA 15y gaps &amp; SEC Form 4 clusters...</div>`;
       try {
         const d = await fetch("/api/quantgap/gap-radar").then((r) => r.json());
         if (!d.ok) {
@@ -509,7 +509,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
             )
             .join("")}
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
-            <button class="btn btn-primary" onclick="requestQuote('quantgap','quantgap-physical-macro-snapshot')">🔓 Unlock ${esc(d.liveGapId)} ($0.05 Single · $0.30 25-Gap Key)</button>
+            <button class="btn btn-primary" onclick="requestQuote('quantgap','quantgap-physical-macro-snapshot')">🔓 Unlock ${esc(d.liveGapId)} ($0.05 1-Gap · $0.15 5-Gap Key · $0.30 25-Gap Key)</button>
             <button class="btn" onclick="loadQuantGapBlindRadar()">🔄 Scan Next 30s Gap</button>
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">

@@ -10,7 +10,7 @@
  */
 
 import crypto from "node:crypto";
-import { fetchRealtimeCryptoOverlay } from "./x402Fulfillment.js";
+import { computeMultiVenueCryptoGaps, fetchRealtimeCryptoOverlay } from "./x402Fulfillment.js";
 
 export const DEFAULT_QUANTGAP_SNAPSHOT_URL =
   "https://raw.githubusercontent.com/adamgraymon/quantgap-signals/main/signals_latest.json";
@@ -140,36 +140,16 @@ export function buildBlindGapRadar(
   const blindSignals = [];
   const t = doc?.telemetry || {};
 
-  // 1. Live Cross-Exchange Perp Funding & Mark Spread Gap (30s real-time cadence)
-  const binance = realtimeOverlay?.binancePerp || {};
-  const hl = realtimeOverlay?.hyperliquidPerp || {};
-  const pairs = [
-    ["BTCUSDT", "BTC"],
-    ["ETHUSDT", "ETH"],
-    ["SOLUSDT", "SOL"],
-  ];
-  let bestCryptoGap = null;
-  for (const [bSym, hlSym] of pairs) {
-    const bRow = binance[bSym];
-    const hRow = hl[hlSym];
-    if (!bRow || !hRow) continue;
-    const aprDiff = Math.abs(Number(bRow.annualizedAprPct || 0) - Number(hRow.annualizedAprPct || 0));
-    const avgPx = (Number(bRow.markPrice || 0) + Number(hRow.markPrice || 0)) / 2;
-    const basisBps = avgPx > 0 ? (Math.abs(Number(bRow.markPrice) - Number(hRow.markPrice)) / avgPx) * 10000 : 0;
-    const score = aprDiff + basisBps * 1.5;
-    if (!bestCryptoGap || score > bestCryptoGap.score) {
-      bestCryptoGap = {
-        aprDiff: Number(aprDiff.toFixed(2)),
-        basisBps: Number(basisBps.toFixed(2)),
-        score,
-      };
-    }
-  }
-  if (bestCryptoGap && (bestCryptoGap.aprDiff >= 0.5 || bestCryptoGap.basisBps >= 1.5)) {
+  // 1. Live Multi-Venue Perp Funding & Mark Spread Gap across 8 assets (Hyperliquid / dYdX v4 / Kraken Futures)
+  const cryptoGaps = computeMultiVenueCryptoGaps(realtimeOverlay).filter(
+    (g) => g.fundingAprDivergencePct >= 0.5 || g.markSpreadBps >= 1.5
+  );
+  if (cryptoGaps.length > 0) {
+    const top = cryptoGaps[0];
     const severity =
-      bestCryptoGap.aprDiff >= 10 || bestCryptoGap.basisBps >= 8
+      top.fundingAprDivergencePct >= 10 || top.markSpreadBps >= 8
         ? "HIGH"
-        : bestCryptoGap.aprDiff >= 3 || bestCryptoGap.basisBps >= 3
+        : top.fundingAprDivergencePct >= 3 || top.markSpreadBps >= 3
           ? "MEDIUM"
           : "WATCH";
     blindSignals.push({
@@ -177,7 +157,9 @@ export function buildBlindGapRadar(
       category: "LIVE_CRYPTO_PERP_FUNDING_AND_BASIS_GAP",
       severity,
       detectedAtUtc: realtimeOverlay?.realtimeFetchedAtUtc || new Date().toISOString(),
-      realMagnitudePreview: `${bestCryptoGap.aprDiff}% APR cross-venue funding divergence · ${bestCryptoGap.basisBps} bps mark-price gap`,
+      assetsWithActiveGapCount: cryptoGaps.length,
+      venuesMonitoredCount: realtimeOverlay?.venuesQueried?.length || 3,
+      realMagnitudePreview: `Top live gap: ${top.fundingAprDivergencePct}% APR cross-venue funding divergence · ${top.markSpreadBps} bps mark-price spread (${cryptoGaps.length} of 8 tracked assets flashing right now)`,
       assetIdentity: "LOCKED_UNTIL_PAYMENT",
       venueDirection: "LOCKED_UNTIL_PAYMENT",
       exactMarkPrices: "LOCKED_UNTIL_PAYMENT",
@@ -281,12 +263,19 @@ export function buildBlindGapRadar(
         callsIncluded: 1,
         note: `Unlock exact identity & direction for ${liveGapId} right now ($0.05 USDC per live gap).`,
       },
+      pack5Gaps: {
+        tier: "PASS_PACK_5",
+        priceUsdc: 0.15,
+        callsIncluded: 5,
+        validDuration: "24 hours",
+        note: "Unique pm_pass_* key to unlock up to 5 different real-time gaps over 24h ($0.03/gap).",
+      },
       pass24h: {
         tier: "PASS_24H",
         priceUsdc: 0.3,
         callsIncluded: 25,
         validDuration: "24 hours",
-        note: "Automatic pm_pass_* key to unlock up to 25 different real-time gaps over 24h.",
+        note: "Unique pm_pass_* key to unlock up to 25 different real-time gaps over 24h ($0.012/gap).",
       },
       mcpTool: "buy_quantgap_physical_macro_snapshot",
       mcpEndpoint: `${storeBaseUrl}/s/quantgap/mcp`,

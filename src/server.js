@@ -186,7 +186,7 @@ export async function createProofMarketServer({
     metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
 
     const issuedPass =
-      verification.grantedTier === "PASS_24H"
+      verification.grantedTier === "PASS_24H" || verification.grantedTier === "PASS_PACK_5"
         ? await x402Ledger.issueAccessPass({
             storeHandle: cleanHandle,
             tier: verification.grantedTier,
@@ -266,7 +266,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.4.0",
+          version: "0.4.1",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -282,7 +282,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.4.0",
+          version: "0.4.1",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
@@ -312,7 +312,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.4.0",
+          version: "0.4.1",
           description:
             "AI-First Customizable Agent Stores, Local AI Extensions Catalog (Ollama/LM Studio/Claude Desktop/Cursor/OpenWebUI/Antigravity), Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,
@@ -408,7 +408,7 @@ export async function createProofMarketServer({
       if (req.method === "GET" && url.pathname === "/llms.txt") {
         const stores = engine.listCommercialStores({ baseUrl });
         const txt = [
-          "# ProofMarket (v0.4.0) — Verified by VERITAS-8183",
+          "# ProofMarket (v0.4.1) — Verified by VERITAS-8183",
           "",
           "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, Cross-AI Tool/Skill Translator (Ollama/LM Studio/Claude/OpenAI/Gemini/Antigravity/Cursor), Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, Transparent 91% Creator / 9% Platform x402 USDC Settlement, and Ed25519-Verified Reviews.",
           "",
@@ -880,7 +880,7 @@ if (isMain) {
   const port = Number(process.env.PORT || 3500);
   const { server } = await createProofMarketServer({ port });
   server.listen(port, "0.0.0.0", () => {
-    console.log(`ProofMarket v0.4.0 listening on http://0.0.0.0:${port}`);
+    console.log(`ProofMarket v0.4.1 listening on http://0.0.0.0:${port}`);
     console.log(`  Storefront    : http://localhost:${port}/`);
     console.log(`  Official Shop : http://localhost:${port}/@trustgate`);
     console.log(`  Red Team Proof: http://localhost:${port}/api/proofs/scorecard`);
