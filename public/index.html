@@ -428,7 +428,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
                   <button class="btn" style="border-color:#10b981;color:#6ee7b7;" onclick="loadQuantGapBlindRadar('OCEAN_ENERGY')">🛢️ Océano 2 · Energía Física</button>
                   <button class="btn" style="border-color:#38bdf8;color:#7dd3fc;" onclick="loadQuantGapBlindRadar('OCEAN_INSIDERS')">🏛️ Océano 3 · Insiders SEC</button>
                   <button class="btn" style="border-color:#f59e0b;color:#fcd34d;" onclick="loadQuantGapBlindRadar('OCEAN_MACRO')">💵 Océano 4 · Macro &amp; Bonos</button>
-                  <button class="btn" style="border-color:#94a3b8;color:#e2e8f0;" onclick="loadQuantGapHallOfProof()">🏛️ Museo Fast-Gaps Crypto (24h)</button>
+                  <button class="btn" style="border-color:#94a3b8;color:#e2e8f0;" onclick="loadQuantGapHallOfProof()">🏛️ Museo de Gaps (24h · 21d · 30d · 45d)</button>
                   <button class="btn btn-primary" onclick="loadQuantGapFreePulse()">Physical Macro Pulse (FREE)</button>
                   <a class="btn" href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">GitHub 15y Backtest</a>
                 </div>
@@ -581,43 +581,49 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         }
         const revealed = Array.isArray(d.revealedGaps) ? d.revealedGaps : [];
         const sealed = Array.isArray(d.sealedInVault) ? d.sealedInVault : [];
+        const sched = Array.isArray(d.horizonRevealSchedule) ? d.horizonRevealSchedule : [];
         box.innerHTML = `<div class="status-box" style="margin-top:10px;border:1px solid rgba(148,163,184,0.55);background:rgba(15,23,42,0.55);">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <span class="pill pill-green" style="font-weight:700;">🏛️ HALL OF PROOF · 24h COMMIT-REVEAL (FREE)</span>
-            <span class="pill">Revealed Free (+24h): ${esc(d.stats?.revealedFreeCount ?? 0)} · Sealed Countdown: ${esc(d.stats?.sealedCountdownCount ?? 0)}</span>
+            <span class="pill pill-green" style="font-weight:700;">🏛️ HALL OF PROOF · REVELACIÓN POR TEMPORALIDAD</span>
+            <span class="pill">Revelados Gratis (Expirados): ${esc(d.stats?.revealedFreeCount ?? 0)} · Sellados (Alfa Vivo): ${esc(d.stats?.sealedLiveProtectedCount ?? 0)}</span>
           </div>
-          <div class="muted" style="margin-bottom:10px;">${esc(d.cryptographicGuarantee)}</div>
+          <div class="muted" style="margin-bottom:8px;">${esc(d.cryptographicGuarantee)}</div>
+          ${
+            sched.length > 0
+              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${sched
+                  .map((h) => `<span class="pill">${esc(h.label)}: <b>${esc(h.freeRevealAfter)}</b></span>`)
+                  .join("")}</div>`
+              : ""
+          }
           ${
             revealed.length > 0
-              ? `<h4 style="margin:8px 0;">🔓 Revealed After 24h (Bit-for-Bit Verifiable SHA-256)</h4>` +
+              ? `<h4 style="margin:8px 0;">🔓 Revelados Gratis (Ventana Expirada · SHA-256 Verificable)</h4>` +
                 revealed
                   .map(
                     (g) => `<div class="card" style="margin-bottom:8px;padding:10px;border-left:4px solid #10b981;">
                       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-                        <strong class="mono">${esc(g.liveGapId)}</strong>
-                        <span class="pill pill-green">UNLOCKED FREE (+24h)</span>
+                        <strong class="mono">${esc(g.oceanLabel || g.ocean)} · ${esc(g.liveGapId)}</strong>
+                        <span class="pill pill-green">EXPIRADO (${esc(g.revealDelayLabel)})</span>
                       </div>
-                      <div class="muted mono" style="font-size:0.78rem;margin-bottom:6px;">Detected: ${esc(g.detectedAtUtc)} · Commitment SHA-256: ${esc(g.commitmentSha256)}</div>
+                      <div class="muted mono" style="font-size:0.78rem;margin-bottom:6px;">Detectado: ${esc(g.detectedAtUtc)} · SHA-256 Commit: ${esc(g.commitmentSha256)}</div>
                       <div class="codebox mono" style="max-height:200px;overflow:auto;">${esc(JSON.stringify(g.revealedPayload, null, 2))}</div>
                     </div>`
                   )
                   .join("")
-              : `<div class="muted" style="margin-bottom:8px;">No snapshots have crossed the 24h reveal mark yet — see the SHA-256 sealed vault countdown below!</div>`
+              : `<div class="muted" style="margin-bottom:8px;">Ninguna señal ha vencido su temporalidad todavía — abajo ves las señales VIVAS selladas con su reloj regresivo real:</div>`
           }
           ${
             sealed.length > 0
-              ? `<h4 style="margin:10px 0 6px;">🔒 Sealed in Encrypted 24h Vault (Countdown to Free Reveal)</h4>` +
+              ? `<h4 style="margin:10px 0 6px;">🔒 Sellados en Bóveda Cifrada (Alfa Vivo Protegido por Temporalidad)</h4>` +
                 sealed
                   .map(
                     (g) => `<div class="card" style="margin-bottom:8px;padding:10px;border-left:4px solid #f59e0b;">
                       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-                        <strong class="mono">${esc(g.liveGapId)}</strong>
-                        <span class="pill pill-amber">Reveals FREE in ${esc(g.revealInHours)}h</span>
+                        <strong class="mono">${esc(g.oceanLabel || g.ocean)} · ${esc(g.liveGapId)}</strong>
+                        <span class="pill pill-amber">🔒 Se revela en ${esc(g.revealIn || `${g.revealInHours}h`)}</span>
                       </div>
-                      <div class="muted mono" style="font-size:0.78rem;margin-bottom:6px;">Detected: ${esc(g.detectedAtUtc)} · SHA-256 Commit: ${esc(g.commitmentSha256)}</div>
-                      <ul style="padding-left:18px;margin:0;" class="muted">
-                        ${(g.originalBlindPreview || []).map((p) => `<li><b>${esc(p.oceanLabel || p.ocean)} [${esc(p.severity)}]:</b> ${esc(p.realMagnitudePreview)}</li>`).join("")}
-                      </ul>
+                      <div class="muted mono" style="font-size:0.78rem;margin-bottom:4px;">Detectado: ${esc(g.detectedAtUtc)} · SHA-256 Commit: ${esc(g.commitmentSha256)}</div>
+                      <div class="muted">${esc(g.originalBlindPreview || "")}</div>
                     </div>`
                   )
                   .join("")

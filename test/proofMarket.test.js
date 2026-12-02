@@ -277,61 +277,66 @@ test("QuantGap 4-Class Blind Gap Radar (Classes A, B, C, D): classifies independ
   assert.equal(onlyEnergy.blindSignals[0].unlockProductId, "quantgap-ocean-energy");
 });
 
-test("QuantGap 24h Commit-Reveal Hall of Proof: strictly sealed <24h (zero leaks) and bit-for-bit SHA-256 verifiable >=24h", async () => {
-  const archive = new GapProofArchive({ ephemeralMemoryOnly: true, revealDelayMs: 24 * 3600 * 1000, cooldownMs: 0 });
+test("QuantGap Horizon-Aware Commit-Reveal Hall of Proof: each Ocean reveals ONLY after its own horizon expires (1d / 21d / 30d / 45d)", async () => {
+  const archive = new GapProofArchive({ ephemeralMemoryOnly: true, cooldownMs: 0 });
   const t0 = Date.parse("2026-12-02T22:00:00Z");
+  const DAY = 24 * 3600 * 1000;
 
   const commitRes = await archive.commitLiveGapSnapshot({
     nowMs: t0,
     radar: {
       gapDetected: true,
-      liveGapId: "GAP-202612022200-testproof1",
+      liveGapId: "GAP-202612022200-horizon01",
       highestSeverity: "HIGH",
       activeGapsCount: 4,
       blindSignals: [
         { ocean: "OCEAN_CRYPTO", oceanLabel: "Ocean 1", severity: "HIGH", realMagnitudePreview: "31.2% APR perp gap" },
+        { ocean: "OCEAN_ENERGY", oceanLabel: "Ocean 2", severity: "HIGH", realMagnitudePreview: "32.1% hub utilization" },
+        { ocean: "OCEAN_INSIDERS", oceanLabel: "Ocean 3", severity: "HIGH", realMagnitudePreview: "14 Form 4 filings" },
+        { ocean: "OCEAN_MACRO", oceanLabel: "Ocean 4", severity: "HIGH", realMagnitudePreview: "-61.5 bps curve" },
       ],
     },
     unlockedOceans: {
       OCEAN_CRYPTO: {
         perpFundingAndBasisGaps: [
-          {
-            asset: "SOL",
-            fundingAprDivergencePct: 31.2,
-            fundingCarryDirection: "SHORT_SOL_HYPERLIQUID / LONG_SOL_DYDX_V4",
-            markSpreadBps: 7.4,
-            highestMarkPrice: 71.8,
-            lowestMarkPrice: 71.75,
-          },
+          { asset: "SOL", fundingAprDivergencePct: 31.2, fundingCarryDirection: "SHORT_SOL_HYPERLIQUID / LONG_SOL_DYDX_V4", markSpreadBps: 7.4, highestMarkPrice: 71.8, lowestMarkPrice: 71.75 },
         ],
       },
-      OCEAN_INSIDERS: {
-        secEdgarForm4Pulse14d: [{ ticker: "LMT", form4_count_14d: 3, open_market_buys_usd_14d: 250000, signal: "BULLISH" }],
-      },
+      OCEAN_ENERGY: { physicalEnergyAndTankers: { cushing_ok_stocks_mmbbl: 24.5, cushing_utilization_pct: 32.1 } },
+      OCEAN_INSIDERS: { secEdgarForm4Pulse14d: [{ ticker: "LMT", form4_count_14d: 3, open_market_buys_usd_14d: 250000, signal: "BULLISH" }] },
+      OCEAN_MACRO: { usTreasuryYieldCurve: { recordDate: "2026-10-31", yieldCurveSpreadBps: -61.5, tipsBreakevenProxyPct: 2.172 } },
     },
   });
   assert.equal(commitRes.archived, true);
-  assert.match(commitRes.commitmentSha256, /^[a-f0-9]{64}$/);
+  assert.equal(Object.keys(commitRes.committedOceans).length, 4);
 
-  // 1. Before 24h (T + 1h): MUST stay sealed with zero identity leaks
-  const before24h = await archive.getPublicHallOfProof({ nowMs: t0 + 3600 * 1000 });
-  assert.equal(before24h.stats.sealedCountdownCount, 1);
-  assert.equal(before24h.stats.revealedFreeCount, 0);
-  const sealedJson = JSON.stringify(before24h);
-  assert.ok(!/\b(SOL|LMT)\b/.test(sealedJson), "Hall of Proof must NEVER leak tickers before 24h");
-  assert.ok(!sealedJson.includes("SHORT_SOL_HYPERLIQUID"), "Hall of Proof must NEVER leak direction before 24h");
-  assert.equal(before24h.sealedInVault[0].commitmentSha256, commitRes.commitmentSha256);
+  // T + 1h: ALL 4 oceans strictly sealed, zero leaks
+  const at1h = await archive.getPublicHallOfProof({ nowMs: t0 + 3600 * 1000 });
+  assert.equal(at1h.stats.revealedFreeCount, 0);
+  assert.equal(at1h.stats.sealedLiveProtectedCount, 4);
+  assert.ok(!/\b(SOL|LMT)\b/.test(JSON.stringify(at1h)));
 
-  // 2. After 24h (T + 24h + 1s): MUST reveal ONLY expired OCEAN_CRYPTO fast-gaps FREE
-  //    and NEVER reveal long-horizon exclusive oceans (Energy barrels/VLCC, SEC Insiders, Macro)
-  const after24h = await archive.getPublicHallOfProof({ nowMs: t0 + 24 * 3600 * 1000 + 1000 });
-  assert.equal(after24h.stats.revealedFreeCount, 1);
-  assert.equal(after24h.stats.sealedCountdownCount, 0);
-  const entry = after24h.revealedGaps[0];
-  assert.equal(entry.revealedPayload.OCEAN_CRYPTO.topPerpGap.asset, "SOL");
-  assert.equal(entry.revealedPayload.OCEAN_ENERGY, undefined);
-  assert.equal(entry.revealedPayload.OCEAN_INSIDERS, undefined);
-  assert.equal(entry.revealedPayload.OCEAN_MACRO, undefined);
-  assert.ok(!/\bLMT\b/.test(JSON.stringify(after24h)), "Long-horizon SEC Insiders must NEVER auto-reveal free");
-  assert.equal(computeGapCommitmentSha256(entry.revealedPayload), entry.commitmentSha256);
+  // T + 25h: ONLY Ocean 1 Crypto revealed; Insiders (21d), Energy (30d) & Macro (45d) stay strictly SEALED
+  const at25h = await archive.getPublicHallOfProof({ nowMs: t0 + 25 * 3600 * 1000 });
+  assert.equal(at25h.stats.revealedFreeCount, 1);
+  assert.equal(at25h.stats.sealedLiveProtectedCount, 3);
+  assert.equal(at25h.revealedGaps[0].ocean, "OCEAN_CRYPTO");
+  assert.equal(at25h.revealedGaps[0].revealedPayload.topPerpGap.asset, "SOL");
+  assert.equal(computeGapCommitmentSha256(at25h.revealedGaps[0].revealedPayload), at25h.revealedGaps[0].commitmentSha256);
+  assert.ok(!/\bLMT\b/.test(JSON.stringify(at25h)), "Insiders (21d) must remain sealed at 25h");
+  assert.ok(!JSON.stringify(at25h).includes("24.5"), "Energy barrels (30d) must remain sealed at 25h");
+
+  // T + 31d: Crypto (1d), Insiders (21d) & Energy (30d) revealed; Macro (45d) STILL sealed
+  const at31d = await archive.getPublicHallOfProof({ nowMs: t0 + 31 * DAY });
+  assert.equal(at31d.stats.revealedFreeCount, 3);
+  assert.equal(at31d.stats.sealedLiveProtectedCount, 1);
+  assert.equal(at31d.sealedInVault[0].ocean, "OCEAN_MACRO");
+
+  // T + 46d: ALL 4 expired horizons revealed and bit-for-bit SHA-256 verifiable
+  const at46d = await archive.getPublicHallOfProof({ nowMs: t0 + 46 * DAY });
+  assert.equal(at46d.stats.revealedFreeCount, 4);
+  assert.equal(at46d.stats.sealedLiveProtectedCount, 0);
+  for (const g of at46d.revealedGaps) {
+    assert.equal(computeGapCommitmentSha256(g.revealedPayload), g.commitmentSha256);
+  }
 });

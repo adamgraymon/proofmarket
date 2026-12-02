@@ -823,7 +823,7 @@ export class ProofMarketStoreEngine {
         result: {
           protocolVersion: "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.7.1" },
+          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.7.2" },
           instructions: `${store.displayName} on ProofMarket (Verified by VERITAS-8183). Every tool exposes verified SHA-256 proofs and transparent 91%/9% x402 USDC checkout.`,
         },
       };
@@ -877,7 +877,7 @@ export class ProofMarketStoreEngine {
           {
             name: "get_quantgap_hall_of_proof_free",
             description:
-              "[FREE · 0 USDC · 🏛️ 24h FAST-GAP CRYPTO HALL OF PROOF] Audits past fast-expiring Ocean 1 (Crypto) blind alerts with SHA-256 commit-reveal proof (<24h strictly sealed; >=24h revealed FREE). Long-horizon oceans (Physical Energy barrels/Cushing/VLCC, SEC Insiders & Macro Treasuries) NEVER auto-reveal free and remain strictly paid-exclusive.",
+              "[FREE · 0 USDC · 🏛️ HORIZON-AWARE COMMIT-REVEAL HALL OF PROOF] Audits past QuantGap alerts with per-Ocean SHA-256 commit-reveal timers matched to each signal's real trading horizon: 24h Ocean 1 Crypto · 21d Ocean 3 SEC Insiders · 30d Ocean 2 Physical Energy (Cushing/VLCC/EIA) · 45d Ocean 4 Macro Treasuries. Live alpha stays sealed; expired signals unlock FREE bit-for-bit verifiable.",
             inputSchema: {
               type: "object",
               properties: {
