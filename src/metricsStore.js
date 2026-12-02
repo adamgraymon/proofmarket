@@ -3,7 +3,7 @@
  * Tracks counts only (no IPs or PII stored in Redis). Falls back to memory when Redis is unset.
  */
 
-import { activePersistenceBackend, runUpstashCommand } from "./redisStore.js";
+import { activePersistenceBackend, runUpstashCommand, runUpstashCommandWithMeta } from "./redisStore.js";
 
 const REDIS_METRICS_KEY = "proofmarket:metrics:v1";
 
@@ -28,6 +28,7 @@ export class ProofMarketMetricsStore {
     this.fetchImpl = fetchImpl;
     this.memory = Object.fromEntries(DEFAULT_COUNTERS.map((k) => [k, 0]));
     this.writeErrors = 0;
+    this.lastWriteErrorCode = null;
     this.startedAt = new Date().toISOString();
     this.recentScannedTargets = [];
   }
@@ -44,12 +45,16 @@ export class ProofMarketMetricsStore {
     }
 
     if (activePersistenceBackend() === "upstash-redis") {
-      runUpstashCommand(["HINCRBY", REDIS_METRICS_KEY, field, "1"], { fetchImpl: this.fetchImpl })
+      runUpstashCommandWithMeta(["HINCRBY", REDIS_METRICS_KEY, field, 1], { fetchImpl: this.fetchImpl })
         .then((res) => {
-          if (res === null) this.writeErrors += 1;
+          if (!res.ok) {
+            this.writeErrors += 1;
+            this.lastWriteErrorCode = res.errorCode;
+          }
         })
         .catch(() => {
           this.writeErrors += 1;
+          this.lastWriteErrorCode = "UNEXPECTED_ERROR";
         });
     }
   }
@@ -81,6 +86,7 @@ export class ProofMarketMetricsStore {
       ok: true,
       storage: backend,
       writeErrors: this.writeErrors,
+      lastWriteErrorCode: this.lastWriteErrorCode,
       startedAt: this.startedAt,
       totalExternalActions: totalActivity,
       counters,
