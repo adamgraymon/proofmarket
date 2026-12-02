@@ -322,12 +322,16 @@ test("QuantGap 24h Commit-Reveal Hall of Proof: strictly sealed <24h (zero leaks
   assert.ok(!sealedJson.includes("SHORT_SOL_HYPERLIQUID"), "Hall of Proof must NEVER leak direction before 24h");
   assert.equal(before24h.sealedInVault[0].commitmentSha256, commitRes.commitmentSha256);
 
-  // 2. After 24h (T + 24h + 1s): MUST reveal FREE and match original SHA-256 commitment bit-for-bit
+  // 2. After 24h (T + 24h + 1s): MUST reveal ONLY expired OCEAN_CRYPTO fast-gaps FREE
+  //    and NEVER reveal long-horizon exclusive oceans (Energy barrels/VLCC, SEC Insiders, Macro)
   const after24h = await archive.getPublicHallOfProof({ nowMs: t0 + 24 * 3600 * 1000 + 1000 });
   assert.equal(after24h.stats.revealedFreeCount, 1);
   assert.equal(after24h.stats.sealedCountdownCount, 0);
   const entry = after24h.revealedGaps[0];
   assert.equal(entry.revealedPayload.OCEAN_CRYPTO.topPerpGap.asset, "SOL");
-  assert.equal(entry.revealedPayload.OCEAN_INSIDERS[0].ticker, "LMT");
+  assert.equal(entry.revealedPayload.OCEAN_ENERGY, undefined);
+  assert.equal(entry.revealedPayload.OCEAN_INSIDERS, undefined);
+  assert.equal(entry.revealedPayload.OCEAN_MACRO, undefined);
+  assert.ok(!/\bLMT\b/.test(JSON.stringify(after24h)), "Long-horizon SEC Insiders must NEVER auto-reveal free");
   assert.equal(computeGapCommitmentSha256(entry.revealedPayload), entry.commitmentSha256);
 });

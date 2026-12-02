@@ -1,22 +1,21 @@
 /**
- * QuantGap 24h Commit-Reveal Hall of Proof ("Museo de Gaps Revelados")
+ * QuantGap 24h Commit-Reveal Hall of Proof ("Museo de Gaps Rápidos — Fast-Gap Crypto Only")
  *
- * Cryptographically proves that every blind live gap alert was 100% REAL at detection time:
- *   1. COMMIT (T = 0): When a live gap is detected across the 4 Great Oceans, we compute
- *      `commitmentSha256 = SHA-256(canonicalRevealedPayload)` and persist the full record
- *      encrypted at rest (AES-256-GCM) in Upstash Redis (`proofmarket:quantgap:gap-archive:v1`).
- *      At most 1 snapshot is archived per 30-minute window (ring buffer of latest 80 records).
- *   2. SEALED (T < 24h): Public callers see ONLY `liveGapId`, `detectedAtUtc`, `blindPreview`,
- *      `commitmentSha256`, and a live countdown (`revealInMinutes`) — ZERO ticker/direction leak.
- *   3. REVEAL (T >= 24h): Automatically unlocks `revealedPayload` FREE so humans and AI agents
- *      can verify `SHA-256(revealedPayload) === commitmentSha256` and audit real historical alpha.
+ * Cryptographically proves that fast-moving blind gap alerts were 100% REAL at detection time,
+ * while STRICTLY PROTECTING long-horizon alpha (Physical Energy Cushing/VLCC/EIA 15y,
+ * SEC Form 4 Insiders, and U.S. Treasury Macro) which NEVER auto-reveal free:
+ *   1. COMMIT (T = 0): Commits ONLY fast-expiring OCEAN_CRYPTO gaps (`Perp Funding`,
+ *      `Deribit 30d DVOL/Term`, `DEX vs CEX Spot`) with `commitmentSha256` in AES-256-GCM Redis.
+ *   2. SEALED (T < 24h): Strictly sealed with `commitmentSha256` + 24h countdown (zero leaks).
+ *   3. REVEAL (T >= 24h): Unlocks ONLY expired OCEAN_CRYPTO fast-gaps FREE; long-horizon oceans
+ *      (OCEAN_ENERGY, OCEAN_INSIDERS, OCEAN_MACRO) remain strictly EXCLUSIVE_PAID_ONLY forever.
  */
 
 import crypto from "node:crypto";
 import { activePersistenceBackend, runUpstashCommand } from "./redisStore.js";
 import { decryptVaultPayload, encryptVaultPayload, isEncryptedVaultEnvelope } from "./securityVault.js";
 
-const REDIS_ARCHIVE_KEY = "proofmarket:quantgap:gap-archive:v1";
+const REDIS_ARCHIVE_KEY = "proofmarket:quantgap:gap-archive:v2";
 const REVEAL_DELAY_MS = 24 * 60 * 60 * 1000; // 24 hours
 const RECORD_COOLDOWN_MS = 30 * 60 * 1000; // archive at most 1 snapshot every 30 min
 const MAX_ARCHIVE_RECORDS = 80;
@@ -27,18 +26,17 @@ export function computeGapCommitmentSha256(revealedPayload) {
 
 export function buildCompactRevealedSummary(unlockedOceans = {}) {
   const c = unlockedOceans.OCEAN_CRYPTO || {};
-  const e = unlockedOceans.OCEAN_ENERGY || {};
-  const i = unlockedOceans.OCEAN_INSIDERS || {};
-  const m = unlockedOceans.OCEAN_MACRO || {};
 
   const topPerp = Array.isArray(c.perpFundingAndBasisGaps) ? c.perpFundingAndBasisGaps[0] || null : null;
   const topFuture = Array.isArray(c.options30dDvolAndTermStructure?.futuresTermStructure)
     ? c.options30dDvolAndTermStructure.futuresTermStructure[0] || null
     : null;
   const topDexCex = Array.isArray(c.dexVsCexSpotArbitrage) ? c.dexVsCexSpotArbitrage[0] || null : null;
-  const secList = Array.isArray(i.secEdgarForm4Pulse14d) ? i.secEdgarForm4Pulse14d : [];
 
   return {
+    scope: "FAST_GAP_CRYPTO_ONLY_24H_EXPIRED",
+    longHorizonOceansPolicy:
+      "OCEAN_ENERGY (Cushing/VLCC/EIA 15y), OCEAN_INSIDERS (SEC Form 4) & OCEAN_MACRO (U.S. Treasuries) are long-horizon exclusive intelligence and NEVER auto-reveal for free.",
     OCEAN_CRYPTO: {
       topPerpGap: topPerp
         ? {
@@ -67,25 +65,6 @@ export function buildCompactRevealedSummary(unlockedOceans = {}) {
             cexSpotPrice: topDexCex.cexSpotPrice,
           }
         : null,
-    },
-    OCEAN_ENERGY: {
-      cushingStocksMmbbl: e.physicalEnergyAndTankers?.cushing_ok_stocks_mmbbl ?? null,
-      cushingUtilizationPct: e.physicalEnergyAndTankers?.cushing_utilization_pct ?? null,
-      brentVsWtiZ60: e.verified15yEiaSpreads?.brent_vs_wti_spread?.zscore_60d ?? null,
-      rbobVsWtiZ60: e.verified15yEiaSpreads?.rbob_gasoline_vs_wti_crack?.zscore_60d ?? null,
-    },
-    OCEAN_INSIDERS: secList.slice(0, 5).map((item) => ({
-      ticker: item.ticker,
-      form4Count14d: item.form4_count_14d ?? 0,
-      openMarketBuysUsd14d: item.open_market_buys_usd_14d ?? 0,
-      signal: item.signal || "UNKNOWN",
-    })),
-    OCEAN_MACRO: {
-      recordDate: m.usTreasuryYieldCurve?.recordDate || null,
-      ratesPct: m.usTreasuryYieldCurve?.ratesPct || null,
-      yieldCurveSpreadBps: m.usTreasuryYieldCurve?.yieldCurveSpreadBps ?? null,
-      tipsBreakevenProxyPct: m.usTreasuryYieldCurve?.tipsBreakevenProxyPct ?? null,
-      usRetailGasolineChg13wUsd: m.physicalConsumerAndAviation?.us_retail_gasoline_chg_13w_usd ?? null,
     },
   };
 }
@@ -159,12 +138,14 @@ export class GapProofArchive {
       highestSeverity: radar.highestSeverity || "WATCH",
       activeOceansCount: radar.activeGapsCount || 0,
       commitmentSha256,
-      blindPreview: (radar.blindSignals || []).map((s) => ({
-        ocean: s.ocean || s.gapClass,
-        oceanLabel: s.oceanLabel || s.classLabel,
-        severity: s.severity,
-        realMagnitudePreview: s.realMagnitudePreview,
-      })),
+      blindPreview: (radar.blindSignals || [])
+        .filter((s) => (s.ocean || s.gapClass) === "OCEAN_CRYPTO")
+        .map((s) => ({
+          ocean: s.ocean || s.gapClass,
+          oceanLabel: s.oceanLabel || s.classLabel,
+          severity: s.severity,
+          realMagnitudePreview: s.realMagnitudePreview,
+        })),
       revealedPayload,
     };
 
@@ -219,11 +200,17 @@ export class GapProofArchive {
 
     return {
       ok: true,
-      mode: "QUANTGAP_24H_COMMIT_REVEAL_HALL_OF_PROOF",
+      mode: "QUANTGAP_24H_FAST_GAP_CRYPTO_HALL_OF_PROOF",
       priceUsdc: 0,
       store: "@quantgap",
+      revealedScope: "OCEAN_CRYPTO_FAST_GAPS_ONLY",
+      excludedExclusiveOceans: [
+        "OCEAN_ENERGY (Cushing storage roof shadow, VLCC tankers, PADD 3 & 15y EIA spreads — exclusive paid only)",
+        "OCEAN_INSIDERS (SEC EDGAR Form 4 executive cash buys/sales — exclusive paid only)",
+        "OCEAN_MACRO (U.S. Treasury yield curve & retail delta — exclusive paid only)",
+      ],
       cryptographicGuarantee:
-        "Every gap's exact identity is SHA-256 committed and AES-256-GCM sealed in Redis at detection time (T=0). After 24 hours it automatically unlocks FREE so humans and AI agents can verify out-of-sample accuracy bit-for-bit.",
+        "ONLY fast-expiring Ocean 1 (Crypto 30s perp/IV/DEX-CEX) gaps are SHA-256 committed and auto-revealed FREE after 24h. Long-horizon alpha (Physical Energy barrels/VLCC, SEC Form 4 Insiders & Macro Treasuries) NEVER auto-reveals for free and stays strictly paid-exclusive.",
       stats: {
         totalArchivedSnapshots: this.records.length,
         revealedFreeCount: revealed.length,
