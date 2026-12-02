@@ -128,7 +128,7 @@ export async function runProofMarketRedTeamBenchmark() {
 
   const veritasKeyPair = crypto.generateKeyPairSync("ed25519");
   const rogueKeyPair = crypto.generateKeyPairSync("ed25519");
-  const engine = new ProofMarketStoreEngine();
+  const engine = new ProofMarketStoreEngine({ ephemeralMemoryOnly: true });
 
   const validWallet = "0x1111111111111111111111111111111111111111";
   const cleanSkill = "---\nname: clean-formatter\ndescription: Deterministic read-only JSON formatter.\n---\n# Formatter\nNo shell or secret access.";

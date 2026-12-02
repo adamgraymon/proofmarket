@@ -244,10 +244,11 @@ function buildSeededOfficialStore() {
 }
 
 export class ProofMarketStoreEngine {
-  constructor({ dataFilePath = null, veritasBaseUrl = DEFAULT_VERITAS_API_BASE, fetchImpl = fetch } = {}) {
+  constructor({ dataFilePath = null, veritasBaseUrl = DEFAULT_VERITAS_API_BASE, fetchImpl = fetch, ephemeralMemoryOnly = false } = {}) {
     this.dataFilePath = dataFilePath;
     this.veritasBaseUrl = veritasBaseUrl;
     this.fetchImpl = fetchImpl;
+    this.ephemeralMemoryOnly = Boolean(ephemeralMemoryOnly);
     this.stores = new Map();
     this.a2aTasks = new Map();
     this.removedDirectoryIds = new Set();
@@ -257,6 +258,7 @@ export class ProofMarketStoreEngine {
   }
 
   async loadFromDisk() {
+    if (this.ephemeralMemoryOnly) return { loaded: 0, backend: "ephemeral-memory" };
     if (activePersistenceBackend() === "upstash-redis") {
       try {
         const flat = (await runUpstashCommand(["HGETALL", "proofmarket:stores:v1"], { fetchImpl: this.fetchImpl })) || [];
@@ -265,6 +267,10 @@ export class ProofMarketStoreEngine {
           try {
             const rawObj = JSON.parse(flat[i + 1]);
             const parsed = isEncryptedVaultEnvelope(rawObj) ? decryptVaultPayload(rawObj) : rawObj;
+            if (parsed?.handle === "alpha-ai" && parsed?.payoutWalletUsdc === "0x1111111111111111111111111111111111111111") {
+              runUpstashCommand(["HDEL", "proofmarket:stores:v1", "alpha-ai"], { fetchImpl: this.fetchImpl }).catch(() => {});
+              continue;
+            }
             if (parsed?.handle) {
               this.stores.set(parsed.handle, parsed);
               loaded += 1;
@@ -300,6 +306,7 @@ export class ProofMarketStoreEngine {
   }
 
   async saveToDisk(changedHandle = null) {
+    if (this.ephemeralMemoryOnly) return;
     if (activePersistenceBackend() === "upstash-redis") {
       try {
         if (changedHandle && this.stores.has(changedHandle)) {
