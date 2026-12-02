@@ -1,0 +1,148 @@
+/**
+ * ProofMarket Cryptographic Security Vault & HTTP Hardening (Zero Dependencies · Node 20+)
+ *
+ * Post-Quantum Readiness & Defense-in-Depth:
+ * - Confidentiality at rest: AES-256-GCM (NIST Grover-resistant, 2^128 effective PQ strength)
+ *   with scrypt key derivation and SHA-256 envelope integrity binding.
+ * - Store Ownership Auth: Per-store `pm_live_*` CSPRNG API keys stored strictly as SHA-256 hashes
+ *   and verified in constant time (`crypto.timingSafeEqual`).
+ * - HTTP Hardening: HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy.
+ * - Abuse Control: Bounded-RAM per-IP sliding-window rate limiter.
+ */
+
+import crypto from "node:crypto";
+
+export const CRYPTO_PROFILE_ID = "AES-256-GCM-SHA256-PQ-READY-V1";
+
+export const SECURITY_HEADERS = Object.freeze({
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "X-ProofMarket-Crypto": CRYPTO_PROFILE_ID,
+});
+
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
+const derivedKeyCache = new Map();
+
+export function resolveVaultSecret(explicitSecret = null) {
+  const s = String(
+    explicitSecret ||
+      process.env.PROOFMARKET_VAULT_KEY ||
+      process.env.UPSTASH_REDIS_REST_TOKEN ||
+      EPHEMERAL_FALLBACK_SECRET
+  ).trim();
+  return s || EPHEMERAL_FALLBACK_SECRET;
+}
+
+function deriveAes256Key(secret) {
+  const s = resolveVaultSecret(secret);
+  if (derivedKeyCache.has(s)) return derivedKeyCache.get(s);
+  const key = crypto.scryptSync(s, "proofmarket-pq-aes256gcm-v1", 32);
+  if (derivedKeyCache.size > 8) derivedKeyCache.clear();
+  derivedKeyCache.set(s, key);
+  return key;
+}
+
+export function encryptVaultPayload(data, { secret = null } = {}) {
+  const key = deriveAes256Key(secret);
+  const iv = crypto.randomBytes(12);
+  const plaintext = Buffer.from(JSON.stringify(data), "utf8");
+  const plaintextSha256 = crypto.createHash("sha256").update(plaintext).digest("hex");
+
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+
+  return {
+    v: CRYPTO_PROFILE_ID,
+    alg: "aes-256-gcm",
+    ivHex: iv.toString("hex"),
+    tagHex: tag.toString("hex"),
+    ciphertextBase64: encrypted.toString("base64"),
+    plaintextSha256,
+  };
+}
+
+export function isEncryptedVaultEnvelope(obj) {
+  return Boolean(
+    obj &&
+      typeof obj === "object" &&
+      obj.alg === "aes-256-gcm" &&
+      typeof obj.ivHex === "string" &&
+      typeof obj.tagHex === "string" &&
+      typeof obj.ciphertextBase64 === "string"
+  );
+}
+
+export function decryptVaultPayload(envelope, { secret = null } = {}) {
+  if (!isEncryptedVaultEnvelope(envelope)) {
+    throw new Error("INVALID_VAULT_ENVELOPE");
+  }
+  const key = deriveAes256Key(secret);
+  const iv = Buffer.from(envelope.ivHex, "hex");
+  const tag = Buffer.from(envelope.tagHex, "hex");
+  const ciphertext = Buffer.from(envelope.ciphertextBase64, "base64");
+
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+
+  const actualSha = crypto.createHash("sha256").update(decrypted).digest("hex");
+  if (envelope.plaintextSha256 && actualSha !== envelope.plaintextSha256) {
+    throw new Error("VAULT_SHA256_INTEGRITY_MISMATCH");
+  }
+  return JSON.parse(decrypted.toString("utf8"));
+}
+
+export function hashSecretSha256(raw) {
+  return crypto.createHash("sha256").update(String(raw || ""), "utf8").digest("hex");
+}
+
+export function generateStoreOwnerKey() {
+  const rawKey = `pm_live_${crypto.randomBytes(24).toString("hex")}`;
+  return { rawKey, keyHash: hashSecretSha256(rawKey) };
+}
+
+export function verifyStoreOwnerKey(candidateKey, expectedHash) {
+  const cand = String(candidateKey || "").trim();
+  const exp = String(expectedHash || "").trim();
+  if (!cand || !exp) return false;
+  const candBuf = Buffer.from(hashSecretSha256(cand), "utf8");
+  const expBuf = Buffer.from(exp, "utf8");
+  if (candBuf.length !== expBuf.length) return false;
+  return crypto.timingSafeEqual(candBuf, expBuf);
+}
+
+export class IpRateLimiter {
+  constructor({ maxTrackedKeys = 2000 } = {}) {
+    this.buckets = new Map();
+    this.maxTrackedKeys = maxTrackedKeys;
+  }
+
+  check(bucketKey, { limit = 30, windowMs = 60_000, nowMs = Date.now() } = {}) {
+    const key = String(bucketKey || "unknown");
+    const entry = this.buckets.get(key) || [];
+    const cutoff = nowMs - windowMs;
+    const recent = entry.filter((ts) => ts > cutoff);
+    if (recent.length >= limit) {
+      const oldestInWindow = recent[0] || nowMs;
+      const retryAfterSec = Math.max(1, Math.ceil((oldestInWindow + windowMs - nowMs) / 1000));
+      this.buckets.set(key, recent);
+      return { allowed: false, remaining: 0, retryAfterSec };
+    }
+    recent.push(nowMs);
+    this.buckets.set(key, recent);
+    if (this.buckets.size > this.maxTrackedKeys) {
+      const firstKey = this.buckets.keys().next().value;
+      if (firstKey !== undefined) this.buckets.delete(firstKey);
+    }
+    return { allowed: true, remaining: Math.max(0, limit - recent.length), retryAfterSec: 0 };
+  }
+}
+
+export function extractClientIp(req) {
+  const xff = String(req?.headers?.["x-forwarded-for"] || "").split(",")[0].trim();
+  return xff || req?.socket?.remoteAddress || "unknown";
+}

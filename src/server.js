@@ -30,6 +30,12 @@ import { ProofMarketMetricsStore } from "./metricsStore.js";
 import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
 import { activePersistenceBackend } from "./redisStore.js";
 import { scanPublicRepoOrExtensionUrl } from "./repoScanner.js";
+import {
+  CRYPTO_PROFILE_ID,
+  IpRateLimiter,
+  SECURITY_HEADERS,
+  extractClientIp,
+} from "./securityVault.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
 import {
   DEFAULT_VERITAS_API_BASE,
@@ -43,11 +49,20 @@ const PUBLIC_DIR = path.resolve(__dirname, "..", "public");
 function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data, null, 2);
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     ...extraHeaders,
+  });
+  res.end(body);
+}
+
+function sendText(res, status, contentType, body) {
+  res.writeHead(status, {
+    ...SECURITY_HEADERS,
+    "Content-Type": contentType,
   });
   res.end(body);
 }
@@ -72,6 +87,7 @@ export async function createProofMarketServer({
 } = {}) {
   const engine = new ProofMarketStoreEngine({ dataFilePath, veritasBaseUrl, fetchImpl });
   const metrics = new ProofMarketMetricsStore({ fetchImpl });
+  const rateLimiter = new IpRateLimiter();
   await engine.loadFromDisk();
 
   let indexHtmlCache = null;
@@ -86,8 +102,9 @@ export async function createProofMarketServer({
     try {
       if (req.method === "OPTIONS") {
         res.writeHead(204, {
+          ...SECURITY_HEADERS,
           "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test",
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         });
         return res.end();
@@ -98,15 +115,38 @@ export async function createProofMarketServer({
       const baseUrl = `${proto}://${req.headers.host || `localhost:${port}`}`;
       const url = new URL(req.url, baseUrl);
       const isOperatorTest = String(req.headers["x-proofmarket-test"] || "").trim() === "1";
+      const clientIp = extractClientIp(req);
+
+      const enforceRateLimit = (scope, limit, windowMs) => {
+        const rl = rateLimiter.check(`${scope}:${clientIp}`, { limit, windowMs });
+        if (!rl.allowed) {
+          sendJson(
+            res,
+            429,
+            {
+              ok: false,
+              status: 429,
+              error: "RATE_LIMIT_EXCEEDED",
+              reason: `Too many requests to ${scope}. Retry in ${rl.retryAfterSec}s.`,
+              retryAfterSec: rl.retryAfterSec,
+            },
+            { "Retry-After": String(rl.retryAfterSec) }
+          );
+          return false;
+        }
+        return true;
+      };
 
       if (req.method === "GET" && url.pathname === "/healthz") {
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.2.1",
+          version: "0.3.0",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
+          cryptoProfile: CRYPTO_PROFILE_ID,
+          encryptedAtRest: activePersistenceBackend() === "upstash-redis",
           commercialStoresCount: engine.stores.size,
         });
       }
@@ -116,7 +156,8 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.2.1",
+          version: "0.3.0",
+          cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
       }
@@ -256,6 +297,7 @@ export async function createProofMarketServer({
 
       // Cross-AI Tool & Skill Translator + Token Compressor (delegated to VERITAS-8183 /api/orchestrator/migrate)
       if (req.method === "POST" && url.pathname === "/api/translate") {
+        if (!enforceRateLimit("translate", 40, 5 * 60_000)) return;
         metrics.record("crossAiTranslations", { isOperatorTest });
         const body = await readJsonBody(req);
         const rawInput = body?.input ?? body?.toolOrSkill ?? body?.skillMarkdown ?? body?.sourcePayload ?? body?.tool ?? body ?? "";
@@ -340,6 +382,7 @@ export async function createProofMarketServer({
 
       // Deep VERITAS-8183 Signed Audit + Base Mainnet x402 USDC Escalation
       if (req.method === "POST" && url.pathname === "/api/deep-audit") {
+        if (!enforceRateLimit("deep-audit", 20, 5 * 60_000)) return;
         metrics.record("deepAuditRequests", { isOperatorTest });
         const body = await readJsonBody(req);
         const targetUrl = String(body?.targetUrl || body?.url || "").trim();
@@ -399,6 +442,7 @@ export async function createProofMarketServer({
       }
 
       if (req.method === "POST" && url.pathname === "/api/scan-repo") {
+        if (!enforceRateLimit("scan-repo", 30, 5 * 60_000)) return;
         const body = await readJsonBody(req);
         const targetUrl = body?.url || body?.repoUrl || body?.targetUrl || "";
         metrics.record("repoScans", { isOperatorTest, scannedTarget: targetUrl });
@@ -419,8 +463,7 @@ export async function createProofMarketServer({
         if (wantsHtml) {
           metrics.record("scannerViews", { isOperatorTest });
           const html = await getIndexHtml();
-          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-          return res.end(html);
+          return sendText(res, 200, "text/html; charset=utf-8", html);
         }
         if (!targetUrl) {
           return sendJson(res, 200, {
@@ -429,6 +472,7 @@ export async function createProofMarketServer({
             example: `${baseUrl}/scan?url=https://github.com/Sennadir/TS_JEPA`,
           });
         }
+        if (!enforceRateLimit("scan-repo", 30, 5 * 60_000)) return;
         metrics.record("repoScans", { isOperatorTest, scannedTarget: targetUrl });
         const report = await scanPublicRepoOrExtensionUrl(targetUrl, {
           veritasBaseUrl,
@@ -469,6 +513,7 @@ export async function createProofMarketServer({
       }
 
       if (req.method === "POST" && url.pathname === "/api/stores") {
+        if (!enforceRateLimit("create-store", 10, 10 * 60_000)) return;
         const body = await readJsonBody(req);
         const created = await engine.createStore(body, { baseUrl });
         if (created.status === 201) metrics.record("storesCreated", { isOperatorTest });
@@ -495,9 +540,12 @@ export async function createProofMarketServer({
 
       const storeProductsMatch = url.pathname.match(/^\/api\/stores\/([^/]+)\/products$/);
       if (req.method === "POST" && storeProductsMatch) {
+        if (!enforceRateLimit("publish-product", 25, 10 * 60_000)) return;
         const body = await readJsonBody(req);
+        const ownerKey = String(req.headers["x-store-owner-key"] || body?.ownerApiKey || "").trim();
         const resObj = await engine.publishProductToStore(decodeURIComponent(storeProductsMatch[1]), body, {
           baseUrl,
+          ownerKey,
         });
         if (resObj.status === 201) metrics.record("productsPublished", { isOperatorTest });
         return sendJson(res, resObj.status, resObj);
@@ -576,8 +624,7 @@ export async function createProofMarketServer({
       ) {
         metrics.record(url.pathname === "/translate" ? "translatorViews" : "storefrontViews", { isOperatorTest });
         const html = await getIndexHtml();
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        return res.end(html);
+        return sendText(res, 200, "text/html; charset=utf-8", html);
       }
 
       return sendJson(res, 404, { ok: false, error: "ROUTE_NOT_FOUND", path: url.pathname });

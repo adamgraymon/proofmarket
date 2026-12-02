@@ -4,9 +4,9 @@ import crypto from "node:crypto";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
 import { createProofMarketServer } from "../src/server.js";
 
-test("ProofMarket Red Team 32/32: proves 100% functional promise coverage and canonical SHA-256", async () => {
+test("ProofMarket Red Team 36/36: proves 100% functional promise coverage, AES-256-GCM vault & canonical SHA-256", async () => {
   const scorecard = await runProofMarketRedTeamBenchmark();
-  assert.equal(scorecard.summary.totalScenarios, 32);
+  assert.equal(scorecard.summary.totalScenarios, 36);
   const failed = scorecard.scenarios.filter((s) => !s.passed);
   assert.deepEqual(failed, [], `Failed scenarios: ${failed.map((f) => `${f.id}(${f.detail})`).join(", ")}`);
   assert.equal(scorecard.ok, true);
@@ -80,9 +80,24 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   assert.equal(blockedJson.error, "PUBLIC_DIRECTORY_NO_RESALE_BLOCKED");
 
   // 4. Live Red Team scorecard endpoint + discovery endpoints (agent.json, sitemap, robots, llms.txt, GET /scan)
-  const sc = await fetch(`${base}/api/proofs/scorecard`).then((r) => r.json());
+  const scResp = await fetch(`${base}/api/proofs/scorecard`);
+  assert.ok(scResp.headers.get("strict-transport-security")?.includes("max-age="));
+  assert.equal(scResp.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(scResp.headers.get("x-frame-options"), "DENY");
+  assert.equal(scResp.headers.get("x-proofmarket-crypto"), "AES-256-GCM-SHA256-PQ-READY-V1");
+  const sc = await scResp.json();
   assert.equal(sc.ok, true);
-  assert.equal(sc.summary.passedCount, 32);
+  assert.equal(sc.summary.passedCount, 36);
+
+  // 4b. Official @trustgate store rejects unauthorized external product publishing (HTTP 403)
+  const lockedAttempt = await fetch(`${base}/api/stores/trustgate/products`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Unauthorized", description: "Should be blocked", priceUsdc: 1 }),
+  });
+  assert.equal(lockedAttempt.status, 403);
+  const lockedJson = await lockedAttempt.json();
+  assert.equal(lockedJson.error, "OFFICIAL_STORE_LOCKED");
 
   const agentCard = await fetch(`${base}/.well-known/agent.json`).then((r) => r.json());
   assert.equal(agentCard.name, "ProofMarket");

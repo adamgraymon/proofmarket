@@ -15,6 +15,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { activePersistenceBackend, runUpstashCommand } from "./redisStore.js";
 import {
+  decryptVaultPayload,
+  encryptVaultPayload,
+  generateStoreOwnerKey,
+  hashSecretSha256,
+  isEncryptedVaultEnvelope,
+  verifyStoreOwnerKey,
+} from "./securityVault.js";
+import {
   DEFAULT_VERITAS_API_BASE,
   SUPPORTED_LOCAL_RUNTIMES,
   computeLocalExtensionSafetyGrade,
@@ -255,16 +263,17 @@ export class ProofMarketStoreEngine {
         let loaded = 0;
         for (let i = 0; i + 1 < flat.length; i += 2) {
           try {
-            const parsed = JSON.parse(flat[i + 1]);
+            const rawObj = JSON.parse(flat[i + 1]);
+            const parsed = isEncryptedVaultEnvelope(rawObj) ? decryptVaultPayload(rawObj) : rawObj;
             if (parsed?.handle) {
               this.stores.set(parsed.handle, parsed);
               loaded += 1;
             }
           } catch {
-            /* ignore corrupted entry */
+            /* ignore corrupted or mismatched-key entry */
           }
         }
-        return { loaded, backend: "upstash-redis" };
+        return { loaded, backend: "upstash-redis", encryptedAtRest: true };
       } catch {
         /* fall through to local file */
       }
@@ -294,13 +303,15 @@ export class ProofMarketStoreEngine {
     if (activePersistenceBackend() === "upstash-redis") {
       try {
         if (changedHandle && this.stores.has(changedHandle)) {
+          const encrypted = encryptVaultPayload(this.stores.get(changedHandle));
           await runUpstashCommand(
-            ["HSET", "proofmarket:stores:v1", changedHandle, JSON.stringify(this.stores.get(changedHandle))],
+            ["HSET", "proofmarket:stores:v1", changedHandle, JSON.stringify(encrypted)],
             { fetchImpl: this.fetchImpl }
           );
         } else {
           for (const [h, s] of this.stores.entries()) {
-            await runUpstashCommand(["HSET", "proofmarket:stores:v1", h, JSON.stringify(s)], {
+            const encrypted = encryptVaultPayload(s);
+            await runUpstashCommand(["HSET", "proofmarket:stores:v1", h, JSON.stringify(encrypted)], {
               fetchImpl: this.fetchImpl,
             });
           }
@@ -346,8 +357,10 @@ export class ProofMarketStoreEngine {
           )
         : null;
 
+    const { ownerKeyHash: _hiddenOwnerKeyHash, ...publicStore } = store;
     return {
-      ...store,
+      ...publicStore,
+      ownerAuthProtected: Boolean(store.ownerKeyHash || store.isOfficialShowcase),
       products: productsWithIntegrity,
       integritySummary: {
         totalProducts: productsWithIntegrity.length,
@@ -446,6 +459,7 @@ export class ProofMarketStoreEngine {
       ? input.vertical
       : "AGENT_SKILLS_AND_WORKFLOWS";
     const now = new Date().toISOString();
+    const { rawKey: ownerApiKey, keyHash: ownerKeyHash } = generateStoreOwnerKey();
     const record = {
       handle,
       displayName: String(input.displayName || handle).trim().slice(0, 80),
@@ -453,6 +467,7 @@ export class ProofMarketStoreEngine {
       vertical,
       listingType: "OPT_IN_COMMERCIAL_STORE",
       isOfficialShowcase: false,
+      ownerKeyHash,
       theme: {
         accentColor: sanitizeHexColor(input.accentColor || input.theme?.accentColor, "#38bdf8"),
         badgeStyle: String(input.badgeStyle || input.theme?.badgeStyle || "cyan").slice(0, 24),
@@ -477,19 +492,58 @@ export class ProofMarketStoreEngine {
     };
 
     this.stores.set(handle, record);
-    await this.saveToDisk();
-    return { ok: true, status: 201, store: this.decorateStore(record, baseUrl) };
+    await this.saveToDisk(handle);
+    return {
+      ok: true,
+      status: 201,
+      ownerApiKey,
+      ownerApiKeyWarning:
+        "Save this one-time pm_live_* store owner key securely. ProofMarket stores only its SHA-256 hash and requires it via x-store-owner-key header to publish products.",
+      store: this.decorateStore(record, baseUrl),
+    };
   }
 
   async publishProductToStore(
     handle,
     productInput = {},
-    { offlineOnly = false, baseUrl = "http://localhost:3500" } = {}
+    { offlineOnly = false, baseUrl = "http://localhost:3500", ownerKey = null, bypassOwnerAuth = false } = {}
   ) {
     const clean = normalizeHandle(handle);
     const store = this.stores.get(clean);
     if (!store) {
       return { ok: false, status: 404, error: "STORE_NOT_FOUND", reason: `Store '@${clean}' does not exist.` };
+    }
+
+    if (!bypassOwnerAuth) {
+      const providedKey = String(ownerKey || productInput.ownerApiKey || "").trim();
+      if (store.isOfficialShowcase) {
+        const adminKey = String(process.env.PROOFMARKET_ADMIN_KEY || "").trim();
+        if (!adminKey || !verifyStoreOwnerKey(providedKey, hashSecretSha256(adminKey))) {
+          return {
+            ok: false,
+            status: 403,
+            error: "OFFICIAL_STORE_LOCKED",
+            reason: `Official showcase store '@${clean}' is locked against external publishing.`,
+          };
+        }
+      } else if (store.ownerKeyHash) {
+        if (!providedKey) {
+          return {
+            ok: false,
+            status: 401,
+            error: "STORE_OWNER_KEY_REQUIRED",
+            reason: `Publishing to '@${clean}' requires the store owner's pm_live_* key in x-store-owner-key header or ownerApiKey field.`,
+          };
+        }
+        if (!verifyStoreOwnerKey(providedKey, store.ownerKeyHash)) {
+          return {
+            ok: false,
+            status: 403,
+            error: "INVALID_STORE_OWNER_KEY",
+            reason: `Provided store owner key is invalid for '@${clean}'.`,
+          };
+        }
+      }
     }
 
     const title = String(productInput.title || "").trim().slice(0, 100);

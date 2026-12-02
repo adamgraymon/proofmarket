@@ -514,6 +514,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           <p class="muted">Every product is scanned live against VERITAS-8183 before publication. Trojans, secret exfiltration, SSRF URLs, and prompt injections are automatically rejected (HTTP 422).</p>
           <div class="form-grid">
             <div class="field"><label>Target Store Handle</label><input class="input" id="pHandle" placeholder="my-quant-agent" /></div>
+            <div class="field"><label>Store Owner API Key (pm_live_...)</label><input class="input" id="pOwnerKey" type="password" placeholder="Auto-filled after Step 1" /></div>
             <div class="field"><label>Product Title</label><input class="input" id="pTitle" placeholder="Clean JSON Schema Validator" /></div>
             <div class="field"><label>Price (USDC)</label><input class="input" id="pPrice" type="number" step="0.01" value="0.25" /></div>
             <div class="field"><label>Delivery Type</label>
@@ -558,6 +559,9 @@ Transforms input payloads cleanly.</textarea>
       const data = await resp.json();
       if (data.ok) {
         document.getElementById("pHandle").value = data.store.handle;
+        if (data.ownerApiKey && document.getElementById("pOwnerKey")) {
+          document.getElementById("pOwnerKey").value = data.ownerApiKey;
+        }
       }
       box.innerHTML = `<div class="status-box mono">${esc(JSON.stringify(data, null, 2))}</div>`;
     }
@@ -565,9 +569,13 @@ Transforms input payloads cleanly.</textarea>
     async function submitPublishProduct() {
       const box = document.getElementById("publishProductStatus");
       const handle = document.getElementById("pHandle").value;
+      const ownerKey = (document.getElementById("pOwnerKey")?.value || "").trim();
       const resp = await fetch(`/api/stores/${encodeURIComponent(handle)}/products`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(ownerKey ? { "x-store-owner-key": ownerKey } : {}),
+        },
         body: JSON.stringify({
           title: document.getElementById("pTitle").value,
           description: document.getElementById("pDesc").value,
