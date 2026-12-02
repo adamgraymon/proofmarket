@@ -480,19 +480,6 @@ export function computeMultiVenueCryptoGaps(realtimeOverlay) {
  * Fetches the full unlocked deliverable for a paid product (with real-time overlay for QuantGap).
  */
 export async function buildUnlockedProductDeliverable(product, { fetchImpl = fetch } = {}) {
-  let upstreamPayload = null;
-  if (product.endpointUrl && /^https:\/\//i.test(product.endpointUrl) && /\.json(\?.*)?$/i.test(product.endpointUrl)) {
-    try {
-      const resp = await fetchImpl(product.endpointUrl, {
-        headers: { "User-Agent": "ProofMarket-x402-Fulfillment/0.4" },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (resp.ok) upstreamPayload = await resp.json();
-    } catch {
-      /* non-fatal */
-    }
-  }
-
   const OCEAN_PRODUCT_MAP = {
     "quantgap-ocean-crypto": "OCEAN_CRYPTO",
     "quantgap-ocean-energy": "OCEAN_ENERGY",
@@ -501,6 +488,27 @@ export async function buildUnlockedProductDeliverable(product, { fetchImpl = fet
     "quantgap-physical-macro-snapshot": "ALL",
   };
   const oceanScope = OCEAN_PRODUCT_MAP[product.id] || null;
+
+  let upstreamPayload = null;
+  if (oceanScope) {
+    // Load unredacted paid snapshot from encrypted private Redis vault (never exposed in public GitHub)
+    const { loadQuantGapCanonicalSnapshot } = await import("./quantgapPulse.js");
+    const loaded = await loadQuantGapCanonicalSnapshot({
+      snapshotUrl: product.endpointUrl || undefined,
+      fetchImpl,
+    });
+    upstreamPayload = loaded.doc || null;
+  } else if (product.endpointUrl && /^https:\/\//i.test(product.endpointUrl) && /\.json(\?.*)?$/i.test(product.endpointUrl)) {
+    try {
+      const resp = await fetchImpl(product.endpointUrl, {
+        headers: { "User-Agent": "ProofMarket-x402-Fulfillment/0.7" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (resp.ok) upstreamPayload = await resp.json();
+    } catch {
+      /* non-fatal */
+    }
+  }
 
   let realtimeOverlay = null;
   let unlockedOceans = null;

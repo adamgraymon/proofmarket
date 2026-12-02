@@ -29,7 +29,11 @@ import { fileURLToPath } from "node:url";
 import { defaultGapProofArchive } from "./gapProofArchive.js";
 import { ProofMarketMetricsStore } from "./metricsStore.js";
 import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
-import { fetchQuantGapBlindGapRadar, fetchQuantGapFreePulse } from "./quantgapPulse.js";
+import {
+  fetchQuantGapBlindGapRadar,
+  fetchQuantGapFreePulse,
+  savePrivateQuantGapSnapshot,
+} from "./quantgapPulse.js";
 import { activePersistenceBackend } from "./redisStore.js";
 import { scanPublicRepoOrExtensionUrl } from "./repoScanner.js";
 import {
@@ -37,6 +41,7 @@ import {
   IpRateLimiter,
   SECURITY_HEADERS,
   extractClientIp,
+  verifyStoreOwnerKey,
 } from "./securityVault.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
 import {
@@ -267,7 +272,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.7.2",
+          version: "0.7.3",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -283,7 +288,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.7.2",
+          version: "0.7.3",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
@@ -315,6 +320,32 @@ export async function createProofMarketServer({
         return sendJson(res, radar.ok ? 200 : 502, radar);
       }
 
+      if (req.method === "POST" && url.pathname === "/api/quantgap/vault-ingest") {
+        if (!enforceRateLimit("quantgap-vault-ingest", 20, 10 * 60_000)) return;
+        const rawStore = engine.stores.get("quantgap");
+        if (!rawStore?.ownerKeyHash) {
+          return sendJson(res, 404, { ok: false, error: "QUANTGAP_STORE_NOT_READY" });
+        }
+        const providedKey = String(req.headers["x-store-owner-key"] || "").trim();
+        if (!providedKey) {
+          return sendJson(res, 401, {
+            ok: false,
+            error: "STORE_OWNER_KEY_REQUIRED",
+            reason: "Provide @quantgap owner key in x-store-owner-key header.",
+          });
+        }
+        if (!verifyStoreOwnerKey(providedKey, rawStore.ownerKeyHash)) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: "INVALID_STORE_OWNER_KEY",
+            reason: "Provided key does not match @quantgap store owner.",
+          });
+        }
+        const body = await readJsonBody(req);
+        const saved = await savePrivateQuantGapSnapshot(body, { fetchImpl });
+        return sendJson(res, saved.ok ? 200 : saved.status || 400, saved);
+      }
+
       if (req.method === "GET" && url.pathname === "/api/quantgap/hall-of-proof") {
         metrics.record("quantgapHallOfProofCalls", { isOperatorTest });
         await defaultGapProofArchive.ensureLoaded();
@@ -330,7 +361,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.7.2",
+          version: "0.7.3",
           description:
             "AI-First Customizable Agent Stores, Local AI Extensions Catalog (Ollama/LM Studio/Claude Desktop/Cursor/OpenWebUI/Antigravity), Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,

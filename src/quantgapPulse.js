@@ -12,14 +12,104 @@
 import crypto from "node:crypto";
 import { defaultGapProofArchive } from "./gapProofArchive.js";
 import { buildMultiClassBlindGapRadar, fetchAllFourClassesLive } from "./multiClassGapRadar.js";
+import { activePersistenceBackend, runUpstashCommand } from "./redisStore.js";
+import { decryptVaultPayload, encryptVaultPayload, isEncryptedVaultEnvelope } from "./securityVault.js";
 import { computeMultiVenueCryptoGaps, fetchRealtimeCryptoOverlay } from "./x402Fulfillment.js";
 
 export const DEFAULT_QUANTGAP_SNAPSHOT_URL =
   "https://raw.githubusercontent.com/adamgraymon/quantgap-signals/main/signals_latest.json";
 
+const REDIS_PRIVATE_SNAPSHOT_KEY = "proofmarket:quantgap:private-snapshot:v1";
 const CACHE_TTL_MS = 5 * 60_000;
 let cachedSnapshot = null;
 let cachedAtMs = 0;
+let cachedSource = "none";
+
+export async function savePrivateQuantGapSnapshot(doc, { fetchImpl = fetch } = {}) {
+  if (!doc || typeof doc !== "object" || !doc.telemetry) {
+    return { ok: false, status: 400, error: "INVALID_SNAPSHOT_PAYLOAD", reason: "Expected object with telemetry field." };
+  }
+  const canonicalSha256 =
+    doc?.integrity?.sha256 ||
+    crypto.createHash("sha256").update(JSON.stringify(doc.telemetry), "utf8").digest("hex");
+  const wrapped = {
+    ...doc,
+    integrity: { ...(doc.integrity || {}), sha256: canonicalSha256 },
+    vaultMetadata: { storedAtUtc: new Date().toISOString(), storageMode: "ENCRYPTED_PRIVATE_VAULT" },
+  };
+  cachedSnapshot = wrapped;
+  cachedAtMs = Date.now();
+  cachedSource = "private-vault";
+
+  let persistedToRedis = false;
+  if (activePersistenceBackend() === "upstash-redis") {
+    const encrypted = encryptVaultPayload(wrapped);
+    const res = await runUpstashCommand(["SET", REDIS_PRIVATE_SNAPSHOT_KEY, JSON.stringify(encrypted)], { fetchImpl });
+    persistedToRedis = res === "OK";
+  }
+
+  return {
+    ok: true,
+    vaulted: true,
+    encryptedAtRest: true,
+    persistedToRedis,
+    canonicalSha256,
+    storedAtUtc: wrapped.vaultMetadata.storedAtUtc,
+  };
+}
+
+export async function loadQuantGapCanonicalSnapshot({
+  snapshotUrl = process.env.QUANTGAP_SNAPSHOT_URL || DEFAULT_QUANTGAP_SNAPSHOT_URL,
+  fetchImpl = fetch,
+  forceRefresh = false,
+} = {}) {
+  const now = Date.now();
+  if (!forceRefresh && cachedSnapshot && now - cachedAtMs < CACHE_TTL_MS) {
+    return { doc: cachedSnapshot, source: cachedSource, servedFromCache: true };
+  }
+
+  // Priority 1: Encrypted private snapshot stored in Upstash Redis (zero public GitHub leak)
+  if (activePersistenceBackend() === "upstash-redis") {
+    try {
+      const raw = await runUpstashCommand(["GET", REDIS_PRIVATE_SNAPSHOT_KEY], { fetchImpl });
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const doc = isEncryptedVaultEnvelope(parsed) ? decryptVaultPayload(parsed) : parsed;
+        if (doc?.telemetry) {
+          cachedSnapshot = doc;
+          cachedAtMs = now;
+          cachedSource = "private-vault";
+          return { doc, source: "private-vault", servedFromCache: false };
+        }
+      }
+    } catch {
+      /* fall through to public teaser fallback */
+    }
+  }
+
+  // Priority 2: Public teaser fallback URL
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetchImpl(snapshotUrl, {
+      headers: { "User-Agent": "ProofMarket-QuantGap-Vault/0.7" },
+      signal: controller.signal,
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const doc = await resp.json();
+    cachedSnapshot = doc;
+    cachedAtMs = now;
+    cachedSource = "public-fallback";
+    return { doc, source: "public-fallback", servedFromCache: false };
+  } catch (err) {
+    if (cachedSnapshot) {
+      return { doc: cachedSnapshot, source: cachedSource, servedFromCache: true, staleFallback: true };
+    }
+    return { doc: null, error: err?.message || String(err), source: "unavailable" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function buildFreeQuantGapPulse(doc, { storeBaseUrl = "https://proofmarket-z9dq.onrender.com" } = {}) {
   const t = doc?.telemetry || {};
@@ -96,36 +186,21 @@ export async function fetchQuantGapFreePulse({
   fetchImpl = fetch,
   forceRefresh = false,
 } = {}) {
-  const now = Date.now();
-  if (!forceRefresh && cachedSnapshot && now - cachedAtMs < CACHE_TTL_MS) {
-    return { ...buildFreeQuantGapPulse(cachedSnapshot, { storeBaseUrl }), servedFromCache: true };
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const resp = await fetchImpl(snapshotUrl, {
-      headers: { "User-Agent": "ProofMarket-QuantGap-Pulse/0.3" },
-      signal: controller.signal,
-    });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const doc = await resp.json();
-    cachedSnapshot = doc;
-    cachedAtMs = now;
-    return { ...buildFreeQuantGapPulse(doc, { storeBaseUrl }), servedFromCache: false };
-  } catch (err) {
-    if (cachedSnapshot) {
-      return { ...buildFreeQuantGapPulse(cachedSnapshot, { storeBaseUrl }), servedFromCache: true, staleFallback: true };
-    }
+  const loaded = await loadQuantGapCanonicalSnapshot({ snapshotUrl, fetchImpl, forceRefresh });
+  if (!loaded.doc) {
     return {
       ok: false,
       error: "QUANTGAP_SNAPSHOT_UNAVAILABLE",
-      reason: err?.message || String(err),
+      reason: loaded.error || "No QuantGap snapshot available in encrypted vault or fallback.",
       sourceRepo: "https://github.com/adamgraymon/quantgap-signals",
     };
-  } finally {
-    clearTimeout(timer);
   }
+  return {
+    ...buildFreeQuantGapPulse(loaded.doc, { storeBaseUrl }),
+    snapshotSource: loaded.source,
+    servedFromCache: Boolean(loaded.servedFromCache),
+    ...(loaded.staleFallback ? { staleFallback: true } : {}),
+  };
 }
 
 /**
@@ -294,27 +369,8 @@ export async function fetchQuantGapBlindGapRadar({
   fetchImpl = fetch,
   forceRefresh = false,
 } = {}) {
-  const now = Date.now();
-  let doc = cachedSnapshot;
-  if (forceRefresh || !doc || now - cachedAtMs >= CACHE_TTL_MS) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    try {
-      const resp = await fetchImpl(snapshotUrl, {
-        headers: { "User-Agent": "ProofMarket-QuantGap-Radar/0.5" },
-        signal: controller.signal,
-      });
-      if (resp.ok) {
-        doc = await resp.json();
-        cachedSnapshot = doc;
-        cachedAtMs = now;
-      }
-    } catch {
-      /* continue with cached snapshot or live multi-class overlays */
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+  const loaded = await loadQuantGapCanonicalSnapshot({ snapshotUrl, fetchImpl, forceRefresh });
+  const doc = loaded.doc;
 
   const allFour = await fetchAllFourClassesLive({ quantgapDoc: doc, fetchImpl, forceRefresh });
   const radar = buildMultiClassBlindGapRadar({
