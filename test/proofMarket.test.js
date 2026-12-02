@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { GapProofArchive, computeGapCommitmentSha256 } from "../src/gapProofArchive.js";
 import { buildMultiClassBlindGapRadar } from "../src/multiClassGapRadar.js";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
 import { buildBlindGapRadar } from "../src/quantgapPulse.js";
@@ -274,4 +275,59 @@ test("QuantGap 4-Class Blind Gap Radar (Classes A, B, C, D): classifies independ
   assert.equal(onlyEnergy.activeGapsCount, 1);
   assert.equal(onlyEnergy.blindSignals[0].ocean, "OCEAN_ENERGY");
   assert.equal(onlyEnergy.blindSignals[0].unlockProductId, "quantgap-ocean-energy");
+});
+
+test("QuantGap 24h Commit-Reveal Hall of Proof: strictly sealed <24h (zero leaks) and bit-for-bit SHA-256 verifiable >=24h", async () => {
+  const archive = new GapProofArchive({ ephemeralMemoryOnly: true, revealDelayMs: 24 * 3600 * 1000, cooldownMs: 0 });
+  const t0 = Date.parse("2026-12-02T22:00:00Z");
+
+  const commitRes = await archive.commitLiveGapSnapshot({
+    nowMs: t0,
+    radar: {
+      gapDetected: true,
+      liveGapId: "GAP-202612022200-testproof1",
+      highestSeverity: "HIGH",
+      activeGapsCount: 4,
+      blindSignals: [
+        { ocean: "OCEAN_CRYPTO", oceanLabel: "Ocean 1", severity: "HIGH", realMagnitudePreview: "31.2% APR perp gap" },
+      ],
+    },
+    unlockedOceans: {
+      OCEAN_CRYPTO: {
+        perpFundingAndBasisGaps: [
+          {
+            asset: "SOL",
+            fundingAprDivergencePct: 31.2,
+            fundingCarryDirection: "SHORT_SOL_HYPERLIQUID / LONG_SOL_DYDX_V4",
+            markSpreadBps: 7.4,
+            highestMarkPrice: 71.8,
+            lowestMarkPrice: 71.75,
+          },
+        ],
+      },
+      OCEAN_INSIDERS: {
+        secEdgarForm4Pulse14d: [{ ticker: "LMT", form4_count_14d: 3, open_market_buys_usd_14d: 250000, signal: "BULLISH" }],
+      },
+    },
+  });
+  assert.equal(commitRes.archived, true);
+  assert.match(commitRes.commitmentSha256, /^[a-f0-9]{64}$/);
+
+  // 1. Before 24h (T + 1h): MUST stay sealed with zero identity leaks
+  const before24h = await archive.getPublicHallOfProof({ nowMs: t0 + 3600 * 1000 });
+  assert.equal(before24h.stats.sealedCountdownCount, 1);
+  assert.equal(before24h.stats.revealedFreeCount, 0);
+  const sealedJson = JSON.stringify(before24h);
+  assert.ok(!/\b(SOL|LMT)\b/.test(sealedJson), "Hall of Proof must NEVER leak tickers before 24h");
+  assert.ok(!sealedJson.includes("SHORT_SOL_HYPERLIQUID"), "Hall of Proof must NEVER leak direction before 24h");
+  assert.equal(before24h.sealedInVault[0].commitmentSha256, commitRes.commitmentSha256);
+
+  // 2. After 24h (T + 24h + 1s): MUST reveal FREE and match original SHA-256 commitment bit-for-bit
+  const after24h = await archive.getPublicHallOfProof({ nowMs: t0 + 24 * 3600 * 1000 + 1000 });
+  assert.equal(after24h.stats.revealedFreeCount, 1);
+  assert.equal(after24h.stats.sealedCountdownCount, 0);
+  const entry = after24h.revealedGaps[0];
+  assert.equal(entry.revealedPayload.OCEAN_CRYPTO.topPerpGap.asset, "SOL");
+  assert.equal(entry.revealedPayload.OCEAN_INSIDERS[0].ticker, "LMT");
+  assert.equal(computeGapCommitmentSha256(entry.revealedPayload), entry.commitmentSha256);
 });

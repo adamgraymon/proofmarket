@@ -823,7 +823,7 @@ export class ProofMarketStoreEngine {
         result: {
           protocolVersion: "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.6.0" },
+          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.7.0" },
           instructions: `${store.displayName} on ProofMarket (Verified by VERITAS-8183). Every tool exposes verified SHA-256 proofs and transparent 91%/9% x402 USDC checkout.`,
         },
       };
@@ -873,6 +873,18 @@ export class ProofMarketStoreEngine {
               },
             },
             annotations: { readOnlyHint: true, openWorldHint: true },
+          },
+          {
+            name: "get_quantgap_hall_of_proof_free",
+            description:
+              "[FREE · 0 USDC · 🏛️ 24h COMMIT-REVEAL HALL OF PROOF] Audits past QuantGap blind alerts with SHA-256 commit-then-reveal proof. Snapshots < 24h stay strictly sealed with countdown + commitmentSha256; snapshots >= 24h unlock FREE with exact historical tickers, venues & directions so AI agents can verify out-of-sample accuracy bit-for-bit before paying $0.05 for live gaps.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                limit: { type: "number", description: "Optional max number of archived snapshots to return (1-50, default 20)." },
+              },
+            },
+            annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
           },
           {
             name: "get_quantgap_live_pulse_free",

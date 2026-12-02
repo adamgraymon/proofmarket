@@ -10,6 +10,7 @@
  */
 
 import crypto from "node:crypto";
+import { defaultGapProofArchive } from "./gapProofArchive.js";
 import { buildMultiClassBlindGapRadar, fetchAllFourClassesLive } from "./multiClassGapRadar.js";
 import { computeMultiVenueCryptoGaps, fetchRealtimeCryptoOverlay } from "./x402Fulfillment.js";
 
@@ -316,7 +317,7 @@ export async function fetchQuantGapBlindGapRadar({
   }
 
   const allFour = await fetchAllFourClassesLive({ quantgapDoc: doc, fetchImpl, forceRefresh });
-  return buildMultiClassBlindGapRadar({
+  const radar = buildMultiClassBlindGapRadar({
     quantgapDoc: doc,
     classAOverlay: allFour.classAOverlay,
     classBData: allFour.classBData,
@@ -325,4 +326,21 @@ export async function fetchQuantGapBlindGapRadar({
     filterClass,
     storeBaseUrl,
   });
+
+  // Automatically commit 4-Ocean snapshot into the 24h encrypted Commit-Reveal Hall of Proof
+  if (radar.filterOcean === "ALL" && radar.gapDetected) {
+    try {
+      await defaultGapProofArchive.commitLiveGapSnapshot({
+        radar,
+        unlockedOceans: allFour.unlockedOceans,
+      });
+    } catch {
+      /* non-fatal */
+    }
+  }
+
+  return {
+    ...radar,
+    hallOfProofEndpoint: `${storeBaseUrl}/api/quantgap/hall-of-proof`,
+  };
 }

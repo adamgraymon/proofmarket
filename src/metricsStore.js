@@ -22,6 +22,7 @@ const DEFAULT_COUNTERS = Object.freeze([
   "productsPublished",
   "quantgapFreePulseCalls",
   "quantgapGapRadarCalls",
+  "quantgapHallOfProofCalls",
   "paidOrdersCount",
   "passRedemptionsCount",
   "paidUsdcMicroUnits",

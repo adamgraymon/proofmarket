@@ -26,6 +26,7 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { defaultGapProofArchive } from "./gapProofArchive.js";
 import { ProofMarketMetricsStore } from "./metricsStore.js";
 import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
 import { fetchQuantGapBlindGapRadar, fetchQuantGapFreePulse } from "./quantgapPulse.js";
@@ -266,7 +267,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.6.0",
+          version: "0.7.0",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -282,7 +283,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.6.0",
+          version: "0.7.0",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
@@ -314,11 +315,22 @@ export async function createProofMarketServer({
         return sendJson(res, radar.ok ? 200 : 502, radar);
       }
 
+      if (req.method === "GET" && url.pathname === "/api/quantgap/hall-of-proof") {
+        metrics.record("quantgapHallOfProofCalls", { isOperatorTest });
+        await defaultGapProofArchive.ensureLoaded();
+        if (defaultGapProofArchive.records.length === 0) {
+          await fetchQuantGapBlindGapRadar({ storeBaseUrl: baseUrl, filterClass: "ALL", fetchImpl });
+        }
+        const limit = Number(url.searchParams.get("limit") || 20);
+        const museum = await defaultGapProofArchive.getPublicHallOfProof({ limit, storeBaseUrl: baseUrl });
+        return sendJson(res, 200, museum);
+      }
+
       if (req.method === "GET" && (url.pathname === "/.well-known/agent.json" || url.pathname === "/.well-known/agent-card.json")) {
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.6.0",
+          version: "0.7.0",
           description:
             "AI-First Customizable Agent Stores, Local AI Extensions Catalog (Ollama/LM Studio/Claude Desktop/Cursor/OpenWebUI/Antigravity), Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,
@@ -414,7 +426,7 @@ export async function createProofMarketServer({
       if (req.method === "GET" && url.pathname === "/llms.txt") {
         const stores = engine.listCommercialStores({ baseUrl });
         const txt = [
-          "# ProofMarket (v0.6.0) — Verified by VERITAS-8183",
+          "# ProofMarket (v0.7.0) — Verified by VERITAS-8183",
           "",
           "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, Cross-AI Tool/Skill Translator (Ollama/LM Studio/Claude/OpenAI/Gemini/Antigravity/Cursor), Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, Transparent 91% Creator / 9% Platform x402 USDC Settlement, and Ed25519-Verified Reviews.",
           "",
@@ -778,6 +790,29 @@ export async function createProofMarketServer({
         if (
           handle === "quantgap" &&
           rpc?.method === "tools/call" &&
+          rpc?.params?.name === "get_quantgap_hall_of_proof_free"
+        ) {
+          metrics.record("quantgapHallOfProofCalls", { isOperatorTest });
+          await defaultGapProofArchive.ensureLoaded();
+          if (defaultGapProofArchive.records.length === 0) {
+            await fetchQuantGapBlindGapRadar({ storeBaseUrl: baseUrl, filterClass: "ALL", fetchImpl });
+          }
+          const museum = await defaultGapProofArchive.getPublicHallOfProof({
+            limit: Number(rpc?.params?.arguments?.limit || 20),
+            storeBaseUrl: baseUrl,
+          });
+          return sendJson(res, 200, {
+            jsonrpc: "2.0",
+            id: rpc?.id ?? null,
+            result: {
+              content: [{ type: "text", text: JSON.stringify(museum, null, 2) }],
+              structuredContent: museum,
+            },
+          });
+        }
+        if (
+          handle === "quantgap" &&
+          rpc?.method === "tools/call" &&
           rpc?.params?.name === "get_quantgap_live_pulse_free"
         ) {
           metrics.record("quantgapFreePulseCalls", { isOperatorTest });
@@ -892,7 +927,7 @@ if (isMain) {
   const port = Number(process.env.PORT || 3500);
   const { server } = await createProofMarketServer({ port });
   server.listen(port, "0.0.0.0", () => {
-    console.log(`ProofMarket v0.6.0 listening on http://0.0.0.0:${port}`);
+    console.log(`ProofMarket v0.7.0 listening on http://0.0.0.0:${port}`);
     console.log(`  Storefront    : http://localhost:${port}/`);
     console.log(`  Official Shop : http://localhost:${port}/@trustgate`);
     console.log(`  Red Team Proof: http://localhost:${port}/api/proofs/scorecard`);
