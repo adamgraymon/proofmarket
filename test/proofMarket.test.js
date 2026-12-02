@@ -125,4 +125,11 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   }).then((r) => r.json());
   assert.equal(deepResp.ok, true);
   assert.equal(deepResp.x402PaidDeepDossier.escrowContract, "0xd4f77bf843b3c359b233aca46d7ff6604cbd0a5e");
+
+  // 6. Persistent Redis/Memory telemetry metrics endpoint (/api/metrics)
+  const metricsResp = await fetch(`${base}/api/metrics`).then((r) => r.json());
+  assert.equal(metricsResp.ok, true);
+  assert.ok(metricsResp.counters.translatorViews >= 1);
+  assert.ok(metricsResp.counters.crossAiTranslations >= 1);
+  assert.ok(metricsResp.counters.deepAuditRequests >= 1);
 });
