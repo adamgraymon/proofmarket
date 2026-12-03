@@ -17,7 +17,11 @@
  */
 
 import crypto from "node:crypto";
-import { computeMultiVenueCryptoGaps, fetchRealtimeCryptoOverlay } from "./x402Fulfillment.js";
+import {
+  computeMultiVenueCryptoGaps,
+  computePermissionlessOnChainPerpGaps,
+  fetchRealtimeCryptoOverlay,
+} from "./x402Fulfillment.js";
 
 export const OCEAN_CATALOG = Object.freeze({
   OCEAN_CRYPTO: {
@@ -370,6 +374,9 @@ export function buildMultiClassBlindGapRadar(
     const cryptoGaps = computeMultiVenueCryptoGaps(classAOverlay).filter(
       (g) => g.fundingAprDivergencePct >= 0.5 || g.markSpreadBps >= 1.5
     );
+    const noKycOnChainGaps = computePermissionlessOnChainPerpGaps(classAOverlay).filter(
+      (g) => g.fundingAprDivergencePct >= 0.5 || g.markSpreadBps >= 1.5
+    );
     const dvolVals = Object.values(classBData?.dvol || {});
     const termList = Array.isArray(classBData?.futuresTermStructure) ? classBData.futuresTermStructure : [];
     const dexSpreads = (classCData?.spreads || []).filter((s) => s.absSpreadBps >= 1.0);
@@ -385,6 +392,11 @@ export function buildMultiClassBlindGapRadar(
       const top = cryptoGaps[0];
       subGaps.push(`Perp Funding: ${top.fundingAprDivergencePct}% APR divergence & ${top.markSpreadBps} bps mark spread (${cryptoGaps.length}/8 active)`);
       bump(top.fundingAprDivergencePct >= 10 || top.markSpreadBps >= 8 ? "HIGH" : top.fundingAprDivergencePct >= 3 ? "MEDIUM" : "WATCH");
+    }
+    if (noKycOnChainGaps.length > 0) {
+      const topOnChain = noKycOnChainGaps[0];
+      subGaps.push(`100% On-Chain Agent-Executable (No-KYC): ${topOnChain.fundingAprDivergencePct}% APR funding & ${topOnChain.markSpreadBps} bps spread (${noKycOnChainGaps.length}/8 active)`);
+      bump(topOnChain.fundingAprDivergencePct >= 10 || topOnChain.markSpreadBps >= 8 ? "HIGH" : "MEDIUM");
     }
     const ivSpreadPts = dvolVals.length >= 2 ? Number(Math.abs(dvolVals[0].currentIvPct - dvolVals[1].currentIvPct).toFixed(2)) : 0;
     const maxBasisApr = termList[0] ? Math.abs(Number(termList[0].annualizedBasisAprPct || 0)) : 0;
@@ -666,6 +678,7 @@ export async function fetchAllFourClassesLive({
     unlockedAtUtc: new Date().toISOString(),
     OCEAN_CRYPTO: {
       ocean: OCEAN_CATALOG.OCEAN_CRYPTO,
+      agentExecutableOnChainGaps: computePermissionlessOnChainPerpGaps(classAOverlay),
       perpFundingAndBasisGaps: computeMultiVenueCryptoGaps(classAOverlay),
       options30dDvolAndTermStructure: {
         dvol: classBData.dvol,

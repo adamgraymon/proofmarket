@@ -22,6 +22,7 @@ import {
 
 export const BASE_MAINNET_RPC_DEFAULT = "https://mainnet.base.org";
 export const BASE_MAINNET_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+export const BASE_MAINNET_USDC_CHECKSUM = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const ERC20_TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -62,6 +63,76 @@ export function buildHybridPricingTiers(unitPriceUsdc) {
       description: "Send 6x in one USDC tx to receive a unique pm_pass_* key for up to 25 real-time gap unlocks over 24h (anti-sharing cap).",
     },
   };
+}
+
+/**
+ * Standard x402 v1 challenge payload (`accepts[]`) compatible with Coinbase AgentKit,
+ * x402-fetch, elizaOS, and autonomous Base Mainnet USDC agent wallets.
+ */
+export function buildStandardX402Challenge({
+  resourceUrl = "https://proofmarket-z9dq.onrender.com/api/x402/fulfill",
+  productTitle = "ProofMarket Verified Deliverable",
+  productId = "",
+  storeHandle = "",
+  unitPriceUsdc = 0.05,
+  payTo = "",
+} = {}) {
+  const tiers = buildHybridPricingTiers(unitPriceUsdc);
+  const toMicro = (usd) => String(Math.max(1, Math.round(Number(usd) * 1e6)));
+  const mkOption = (t) => ({
+    scheme: "exact",
+    network: "base",
+    chainId: 8453,
+    maxAmountRequired: toMicro(t.priceUsdc),
+    resource: resourceUrl,
+    description: `[${t.tier} · ${t.callsIncluded} call(s) · ${t.validDuration}] ${productTitle}`,
+    mimeType: "application/json",
+    payTo,
+    maxTimeoutSeconds: 120,
+    asset: BASE_MAINNET_USDC_CHECKSUM,
+    extra: {
+      name: "USD Coin",
+      version: "2",
+      tier: t.tier,
+      priceUsdc: t.priceUsdc,
+      callsIncluded: t.callsIncluded,
+      validDuration: t.validDuration,
+      storeHandle,
+      productId,
+    },
+  });
+
+  return {
+    x402Version: 1,
+    error: "Payment Required (Base Mainnet USDC via x402)",
+    accepts: [mkOption(tiers.singleCall), mkOption(tiers.pack5Gaps), mkOption(tiers.pass24h)],
+  };
+}
+
+/**
+ * Extracts a 0x txHash from either direct x-payment-tx-hash or standard x-payment header
+ * (supports raw 0x hash, JSON string, or base64-encoded JSON with txHash/transactionHash).
+ */
+export function extractTxHashFromXPaymentHeader(rawHeader) {
+  const clean = String(rawHeader || "").trim();
+  if (!clean) return "";
+  if (/^0x[0-9a-fA-F]{64}$/.test(clean)) return clean;
+  const tryParse = (str) => {
+    try {
+      const obj = JSON.parse(str);
+      const h = obj?.txHash || obj?.transactionHash || obj?.payload?.txHash || obj?.paymentTxHash || "";
+      return /^0x[0-9a-fA-F]{64}$/.test(String(h).trim()) ? String(h).trim() : "";
+    } catch {
+      return "";
+    }
+  };
+  const direct = tryParse(clean);
+  if (direct) return direct;
+  try {
+    return tryParse(Buffer.from(clean, "base64").toString("utf8"));
+  } catch {
+    return "";
+  }
 }
 
 function decodeTopicAddress(topic) {
@@ -517,6 +588,53 @@ export function computeMultiVenueCryptoGaps(realtimeOverlay) {
       lowestMarkVenue: lowPx.venue,
       lowestMarkPrice: lowPx.markPrice,
       compositeScore: Number((fundingAprDivergencePct + markSpreadBps * 1.25).toFixed(2)),
+    });
+  }
+
+  gaps.sort((a, b) => b.compositeScore - a.compositeScore);
+  return gaps;
+}
+
+/**
+ * Computes strictly 100% Permissionless / No-KYC On-Chain Perp Gaps (Hyperliquid vs. dYdX v4 only).
+ * Designed specifically for autonomous AI agents with self-custodial wallets that cannot open CEX KYC accounts.
+ */
+export function computePermissionlessOnChainPerpGaps(realtimeOverlay) {
+  if (!realtimeOverlay) return [];
+  const hlMap = realtimeOverlay.hyperliquidPerp || {};
+  const dydxMap = realtimeOverlay.dydxPerp || {};
+  const gaps = [];
+
+  for (const coin of TRACKED_PERP_ASSETS) {
+    const hl = hlMap[coin];
+    const dy = dydxMap[coin];
+    if (!hl || !dy) continue;
+    const hlPx = Number(hl.markPrice);
+    const dyPx = Number(dy.markPrice);
+    if (!Number.isFinite(hlPx) || hlPx <= 0 || !Number.isFinite(dyPx) || dyPx <= 0) continue;
+
+    const hlApr = Number(hl.annualizedAprPct || 0);
+    const dyApr = Number(dy.annualizedAprPct || 0);
+    const aprDiff = Number(Math.abs(hlApr - dyApr).toFixed(2));
+    const avgPx = (hlPx + dyPx) / 2;
+    const markSpreadBps = avgPx > 0 ? Number(((Math.abs(hlPx - dyPx) / avgPx) * 10000).toFixed(2)) : 0;
+    const shortVenue = hlApr >= dyApr ? "HYPERLIQUID" : "DYDX_V4";
+    const longVenue = shortVenue === "HYPERLIQUID" ? "DYDX_V4" : "HYPERLIQUID";
+
+    gaps.push({
+      asset: coin,
+      executionMode: "100_PCT_PERMISSIONLESS_ONCHAIN_NO_KYC",
+      venues: ["HYPERLIQUID", "DYDX_V4"],
+      fundingAprDivergencePct: aprDiff,
+      shortFundingVenue: shortVenue,
+      shortFundingAprPct: shortVenue === "HYPERLIQUID" ? hlApr : dyApr,
+      longFundingVenue: longVenue,
+      longFundingAprPct: longVenue === "HYPERLIQUID" ? hlApr : dyApr,
+      agentExecutableOnChainRoute: `SHORT_${coin}_${shortVenue} / LONG_${coin}_${longVenue}`,
+      markSpreadBps,
+      hyperliquidMarkPrice: hlPx,
+      dydxMarkPrice: dyPx,
+      compositeScore: Number((aprDiff + markSpreadBps * 1.25).toFixed(2)),
     });
   }
 

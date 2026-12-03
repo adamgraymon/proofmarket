@@ -7,7 +7,15 @@ import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
 import { buildBlindGapRadar, loadQuantGapCanonicalSnapshot } from "../src/quantgapPulse.js";
 import { decryptVaultPayload, encryptVaultPayload, hashSecretSha256 } from "../src/securityVault.js";
 import { createProofMarketServer } from "../src/server.js";
-import { BASE_MAINNET_USDC_ADDRESS, ERC20_TRANSFER_TOPIC, verifyBaseMainnetUsdcPayment } from "../src/x402Fulfillment.js";
+import {
+  BASE_MAINNET_USDC_ADDRESS,
+  BASE_MAINNET_USDC_CHECKSUM,
+  ERC20_TRANSFER_TOPIC,
+  buildStandardX402Challenge,
+  computePermissionlessOnChainPerpGaps,
+  extractTxHashFromXPaymentHeader,
+  verifyBaseMainnetUsdcPayment,
+} from "../src/x402Fulfillment.js";
 
 test("ProofMarket Red Team 40/40: proves 100% functional promise coverage, AES-256-GCM vault, x402 Base USDC & canonical SHA-256", async () => {
   const scorecard = await runProofMarketRedTeamBenchmark();
@@ -101,7 +109,13 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
     body: JSON.stringify({ handle: "trustgate", productId: "veritas-full-mcp-dossier" }),
   });
   assert.equal(x402QuoteResp.status, 402);
+  assert.ok(x402QuoteResp.headers.get("x-payment-required"), "HTTP 402 must emit standard X-PAYMENT-REQUIRED header");
   const x402Quote = await x402QuoteResp.json();
+  assert.equal(x402Quote.x402Version, 1);
+  assert.equal(x402Quote.accepts.length, 3);
+  assert.equal(x402Quote.accepts[0].network, "base");
+  assert.equal(x402Quote.accepts[0].asset, BASE_MAINNET_USDC_CHECKSUM);
+  assert.equal(x402Quote.accepts[0].maxAmountRequired, "250000");
   assert.equal(x402Quote.hybridPaymentTiers.singleCall.priceUsdc, 0.25);
   assert.equal(x402Quote.hybridPaymentTiers.pack5Gaps.priceUsdc, 0.75);
   assert.equal(x402Quote.hybridPaymentTiers.pack5Gaps.callsIncluded, 5);
@@ -360,9 +374,9 @@ test("QuantGap Private Vault Ingest (/api/quantgap/vault-ingest): enforces 401/4
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
 
-  // /healthz reports v0.7.4 hardening telemetry
+  // /healthz reports v0.8.0 hardening & x402 standard telemetry
   const health = await fetch(`${base}/healthz`).then((r) => r.json());
-  assert.equal(health.version, "0.7.4");
+  assert.equal(health.version, "0.8.0");
   assert.equal(health.x402AntiReplay, "INFLIGHT_LOCK_PLUS_REDIS_HSETNX");
   assert.equal(typeof health.vaultKeyStatus?.dedicatedKeyConfigured, "boolean");
 
@@ -526,4 +540,42 @@ test("AES-256-GCM zero-downtime key rotation: decrypts legacy UPSTASH_REDIS_REST
     if (prevRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
     else process.env.UPSTASH_REDIS_REST_TOKEN = prevRedisToken;
   }
+});
+
+test("Standard x402 v1 challenge (accepts[]), X-PAYMENT parser & 100% Permissionless No-KYC On-Chain Perp Gaps", () => {
+  const ch = buildStandardX402Challenge({
+    productTitle: "Ocean 1 Crypto",
+    productId: "quantgap-ocean-crypto",
+    storeHandle: "quantgap",
+    unitPriceUsdc: 0.05,
+    payTo: "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4",
+  });
+  assert.equal(ch.x402Version, 1);
+  assert.deepEqual(
+    ch.accepts.map((a) => a.maxAmountRequired),
+    ["50000", "150000", "300000"]
+  );
+  assert.equal(ch.accepts[0].scheme, "exact");
+  assert.equal(ch.accepts[0].network, "base");
+  assert.equal(ch.accepts[0].asset, BASE_MAINNET_USDC_CHECKSUM);
+
+  const sampleTx = `0x${"ab".repeat(32)}`;
+  assert.equal(extractTxHashFromXPaymentHeader(sampleTx), sampleTx);
+  assert.equal(
+    extractTxHashFromXPaymentHeader(Buffer.from(JSON.stringify({ payload: { txHash: sampleTx } })).toString("base64")),
+    sampleTx
+  );
+
+  // Permissionless on-chain scanner MUST include ONLY Hyperliquid & dYdX v4 (NEVER Kraken KYC)
+  const overlay = {
+    hyperliquidPerp: { SOL: { markPrice: 70.2, annualizedAprPct: 24.5 }, BTC: { markPrice: 53800, annualizedAprPct: 10.0 } },
+    dydxPerp: { SOL: { markPrice: 70.1, annualizedAprPct: 4.5 } },
+    krakenFuturesPerp: { SOL: { markPrice: 70.9, annualizedAprPct: 90.0 }, BTC: { markPrice: 53900, annualizedAprPct: 40.0 } },
+  };
+  const noKyc = computePermissionlessOnChainPerpGaps(overlay);
+  assert.equal(noKyc.length, 1, "Only assets present on BOTH Hyperliquid and dYdX v4 should be returned");
+  assert.equal(noKyc[0].asset, "SOL");
+  assert.equal(noKyc[0].fundingAprDivergencePct, 20);
+  assert.equal(noKyc[0].agentExecutableOnChainRoute, "SHORT_SOL_HYPERLIQUID / LONG_SOL_DYDX_V4");
+  assert.ok(!JSON.stringify(noKyc).includes("KRAKEN"), "No-KYC route must never depend on Kraken");
 });

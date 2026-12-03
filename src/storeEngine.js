@@ -31,7 +31,7 @@ import {
   runMandatoryVeritasProductAudit,
   verifyVeritasNotaryActaOffline,
 } from "./veritasGate.js";
-import { buildHybridPricingTiers } from "./x402Fulfillment.js";
+import { buildHybridPricingTiers, buildStandardX402Challenge } from "./x402Fulfillment.js";
 
 export const PROOFMARKET_SELLER_TERMS_VERSION = "PROOFMARKET-SELLER-V1";
 export const PROOFMARKET_CREATOR_SHARE_PCT = 91;
@@ -764,11 +764,21 @@ export class ProofMarketStoreEngine {
     }
     const creatorReceivesUsdc = round6((totalUsdc * PROOFMARKET_CREATOR_SHARE_PCT) / 100);
     const proofMarketFeeUsdc = round6(totalUsdc - creatorReceivesUsdc);
+    const standardX402 = buildStandardX402Challenge({
+      resourceUrl: "https://proofmarket-z9dq.onrender.com/api/x402/fulfill",
+      productTitle: product.title,
+      productId: product.id,
+      storeHandle: store.handle,
+      unitPriceUsdc: totalUsdc,
+      payTo: store.payoutWalletUsdc,
+    });
 
     return {
       ok: true,
       status: 402,
-      protocol: "x402-v2+ERC-8183",
+      x402Version: standardX402.x402Version,
+      accepts: standardX402.accepts,
+      protocol: "x402-v1+ERC-8183",
       network: "Base Mainnet",
       chainId: 8453,
       usdcContract: BASE_MAINNET_USDC_CONTRACT,
@@ -789,9 +799,9 @@ export class ProofMarketStoreEngine {
       automaticFulfillment: {
         restEndpoint: "/api/x402/fulfill",
         mcpArgumentNames: ["paymentTxHash", "accessPassKey"],
-        httpHeaders: ["x-payment-tx-hash", "x-access-pass-key"],
+        httpHeaders: ["x-payment", "x-payment-tx-hash", "x-access-pass-key"],
         instructions:
-          "Send Base Mainnet USDC (1x single call or 6x 24h Daily Pass capped at 25 calls) to creatorPayoutWallet, then resubmit with paymentTxHash (or reuse your pm_pass_* via accessPassKey) for instant unlocked real-time delivery.",
+          "Send Base Mainnet USDC (1x single gap, 3x 5-Gap Key, or 6x 25-Gap 24h Key) to payTo/creatorPayoutWallet, then resubmit with paymentTxHash / X-PAYMENT header (or reuse your pm_pass_* via accessPassKey) for instant unlocked real-time delivery.",
       },
       escrowOption: {
         recommendedAboveUsdc: 5,
@@ -823,7 +833,7 @@ export class ProofMarketStoreEngine {
         result: {
           protocolVersion: "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.7.4" },
+          serverInfo: { name: `proofmarket-${store.handle}`, version: "0.8.0" },
           instructions: `${store.displayName} on ProofMarket (Verified by VERITAS-8183). Every tool exposes verified SHA-256 proofs and transparent 91%/9% x402 USDC checkout.`,
         },
       };

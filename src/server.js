@@ -48,6 +48,7 @@ import { ProofMarketStoreEngine } from "./storeEngine.js";
 import {
   X402FulfillmentLedger,
   buildUnlockedProductDeliverable,
+  extractTxHashFromXPaymentHeader,
   verifyBaseMainnetUsdcPayment,
 } from "./x402Fulfillment.js";
 import {
@@ -65,7 +66,8 @@ function sendJson(res, status, data, extraHeaders = {}) {
     ...SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment-tx-hash, x-access-pass-key",
+    "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment, x-payment-tx-hash, x-access-pass-key",
+    "Access-Control-Expose-Headers": "X-PAYMENT-REQUIRED, X-ProofMarket-Crypto",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     ...extraHeaders,
   });
@@ -294,7 +296,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.7.4",
+          version: "0.8.0",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -312,7 +314,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.7.4",
+          version: "0.8.0",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
@@ -385,7 +387,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.7.4",
+          version: "0.8.0",
           description:
             "AI-First Customizable Agent Stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), Local AI Extensions Catalog, Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,
@@ -758,7 +760,11 @@ export async function createProofMarketServer({
       if (req.method === "POST" && url.pathname === "/api/x402/fulfill") {
         if (!enforceRateLimit("x402-fulfill", 60, 5 * 60_000)) return;
         const body = await readJsonBody(req);
-        const paymentTxHash = body?.paymentTxHash || req.headers["x-payment-tx-hash"] || "";
+        const paymentTxHash =
+          body?.paymentTxHash ||
+          req.headers["x-payment-tx-hash"] ||
+          extractTxHashFromXPaymentHeader(req.headers["x-payment"]) ||
+          "";
         const accessPassKey = body?.accessPassKey || req.headers["x-access-pass-key"] || "";
         const result = await fulfillProductOrder({
           handle: body?.handle || body?.storeHandle,
@@ -767,7 +773,17 @@ export async function createProofMarketServer({
           accessPassKey,
           isOperatorTest,
         });
-        return sendJson(res, result.status || (result.ok ? 200 : 400), result);
+        const status = result.status || (result.ok ? 200 : 400);
+        const x402Headers =
+          status === 402 && Array.isArray(result.accepts)
+            ? {
+                "X-PAYMENT-REQUIRED": Buffer.from(
+                  JSON.stringify({ x402Version: result.x402Version || 1, accepts: result.accepts }),
+                  "utf8"
+                ).toString("base64"),
+              }
+            : {};
+        return sendJson(res, status, result, x402Headers);
       }
 
       if (req.method === "POST" && url.pathname === "/api/verify-acta") {
