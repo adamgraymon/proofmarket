@@ -17,3 +17,7 @@ services:
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN
         sync: false
+      - key: PROOFMARKET_VAULT_KEY
+        sync: false
+      - key: X402_MIN_BLOCK_NUMBER
+        value: "0"

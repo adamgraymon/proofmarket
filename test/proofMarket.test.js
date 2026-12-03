@@ -4,8 +4,10 @@ import crypto from "node:crypto";
 import { GapProofArchive, computeGapCommitmentSha256 } from "../src/gapProofArchive.js";
 import { buildMultiClassBlindGapRadar } from "../src/multiClassGapRadar.js";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
-import { buildBlindGapRadar } from "../src/quantgapPulse.js";
+import { buildBlindGapRadar, loadQuantGapCanonicalSnapshot } from "../src/quantgapPulse.js";
+import { decryptVaultPayload, encryptVaultPayload, hashSecretSha256 } from "../src/securityVault.js";
 import { createProofMarketServer } from "../src/server.js";
+import { BASE_MAINNET_USDC_ADDRESS, ERC20_TRANSFER_TOPIC, verifyBaseMainnetUsdcPayment } from "../src/x402Fulfillment.js";
 
 test("ProofMarket Red Team 40/40: proves 100% functional promise coverage, AES-256-GCM vault, x402 Base USDC & canonical SHA-256", async () => {
   const scorecard = await runProofMarketRedTeamBenchmark();
@@ -338,5 +340,190 @@ test("QuantGap Horizon-Aware Commit-Reveal Hall of Proof: each Ocean reveals ONL
   assert.equal(at46d.stats.sealedLiveProtectedCount, 0);
   for (const g of at46d.revealedGaps) {
     assert.equal(computeGapCommitmentSha256(g.revealedPayload), g.commitmentSha256);
+    assert.ok(g.offlineVerifyCommand?.includes(g.commitmentSha256));
+  }
+});
+
+test("QuantGap Private Vault Ingest (/api/quantgap/vault-ingest): enforces 401/403 owner auth and serves Priority-1 private snapshot", async (t) => {
+  const { server, engine } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+    ephemeralMemoryOnly: true,
+  });
+  const testOwnerKey = "pm_live_test_quantgap_owner_v074";
+  const quantgapStore = engine.stores.get("quantgap") || { handle: "quantgap", products: [] };
+  quantgapStore.ownerKeyHash = hashSecretSha256(testOwnerKey);
+  engine.stores.set("quantgap", quantgapStore);
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // /healthz reports v0.7.4 hardening telemetry
+  const health = await fetch(`${base}/healthz`).then((r) => r.json());
+  assert.equal(health.version, "0.7.4");
+  assert.equal(health.x402AntiReplay, "INFLIGHT_LOCK_PLUS_REDIS_HSETNX");
+  assert.equal(typeof health.vaultKeyStatus?.dedicatedKeyConfigured, "boolean");
+
+  const samplePrivateDoc = {
+    telemetry: {
+      generated_at_utc: "2026-12-02T23:55:00Z",
+      physical_energy_and_tankers: { cushing_ok_stocks_mmbbl: 24.8, cushing_utilization_pct: 32.5 },
+      verified_statistical_arbitrage_gaps: {
+        brent_vs_wti_spread: {
+          as_of_date: "2026-12-02",
+          spread_usd: 3.12,
+          zscore_60d: -2.05,
+          reproducible_eia_15y_backtest: { win_rate_pct: 82.3 },
+        },
+      },
+      sec_edgar_form4_pulse_14d: [{ ticker: "LMT", form4_count_14d: 3, open_market_buys_usd_14d: 310000 }],
+    },
+  };
+
+  // 1. Missing owner key -> 401
+  const noAuth = await fetch(`${base}/api/quantgap/vault-ingest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(samplePrivateDoc),
+  });
+  assert.equal(noAuth.status, 401);
+  assert.equal((await noAuth.json()).error, "STORE_OWNER_KEY_REQUIRED");
+
+  // 2. Wrong owner key -> 403
+  const wrongAuth = await fetch(`${base}/api/quantgap/vault-ingest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-store-owner-key": "pm_live_wrong_key" },
+    body: JSON.stringify(samplePrivateDoc),
+  });
+  assert.equal(wrongAuth.status, 403);
+  assert.equal((await wrongAuth.json()).error, "INVALID_STORE_OWNER_KEY");
+
+  // 3. Valid @quantgap owner key -> 200 vaulted + Priority-1 private read without hitting public fallback
+  const okResp = await fetch(`${base}/api/quantgap/vault-ingest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-store-owner-key": testOwnerKey },
+    body: JSON.stringify(samplePrivateDoc),
+  });
+  assert.equal(okResp.status, 200);
+  const okJson = await okResp.json();
+  assert.equal(okJson.ok, true);
+  assert.equal(okJson.vaulted, true);
+  assert.equal(okJson.encryptedAtRest, true);
+  assert.match(okJson.canonicalSha256, /^[0-9a-f]{64}$/);
+
+  const loaded = await loadQuantGapCanonicalSnapshot({
+    fetchImpl: async () => {
+      throw new Error("Should not hit public GitHub fallback when private vault cache is populated");
+    },
+  });
+  assert.equal(loaded.source, "private-vault");
+  assert.equal(loaded.doc.integrity.sha256, okJson.canonicalSha256);
+});
+
+test("x402 Atomic Anti-Replay & Block-Age Floor: rejects old blocks and prevents concurrent txHash double-spend", async (t) => {
+  const txHash = "0x" + "ab".repeat(32);
+  let recipient = "0x3ea6d796340a170e921b9d72b114d603364ef582";
+  const payerTopic = "0x000000000000000000000000" + "11".repeat(20);
+  const makeReceipt = (toAddr) => ({
+    status: "0x1",
+    blockNumber: "0x100", // block 256
+    logs: [
+      {
+        address: BASE_MAINNET_USDC_ADDRESS,
+        topics: [ERC20_TRANSFER_TOPIC, payerTopic, "0x000000000000000000000000" + toAddr.toLowerCase().slice(2)],
+        data: "0x16e360", // 1.50 USDC = 1_500_000 micro-units (6x of 0.25 USDC -> PASS_24H)
+      },
+    ],
+  });
+
+  const mockRpcFetch = async () => {
+    await new Promise((r) => setTimeout(r, 40));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ jsonrpc: "2.0", id: 1, result: makeReceipt(recipient) }),
+    };
+  };
+
+  // 1. Block-age floor check
+  const tooOld = await verifyBaseMainnetUsdcPayment({
+    txHash,
+    expectedRecipient: recipient,
+    unitPriceUsdc: 0.25,
+    minBlockNumber: 500,
+    fetchImpl: mockRpcFetch,
+  });
+  assert.equal(tooOld.ok, false);
+  assert.equal(tooOld.error, "TX_BLOCK_TOO_OLD");
+
+  const freshEnough = await verifyBaseMainnetUsdcPayment({
+    txHash,
+    expectedRecipient: recipient,
+    unitPriceUsdc: 0.25,
+    minBlockNumber: 200,
+    fetchImpl: mockRpcFetch,
+  });
+  assert.equal(freshEnough.ok, true);
+  assert.equal(freshEnough.blockNumberDecimal, 256);
+  assert.equal(freshEnough.grantedTier, "PASS_24H");
+
+  // 2. Concurrent double-spend race against POST /api/x402/fulfill with identical txHash
+  const { server, engine } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+    ephemeralMemoryOnly: true,
+    fetchImpl: mockRpcFetch,
+  });
+  recipient = engine.getStore("trustgate").payoutWalletUsdc;
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  const payload = JSON.stringify({
+    handle: "trustgate",
+    productId: "veritas-full-mcp-dossier",
+    paymentTxHash: txHash,
+  });
+  const [r1, r2] = await Promise.all([
+    fetch(`${base}/api/x402/fulfill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload }),
+    fetch(`${base}/api/x402/fulfill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload }),
+  ]);
+  const [j1, j2] = await Promise.all([r1.json(), r2.json()]);
+  const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [200, 409], `Expected strictly one 200 and one 409, got ${statuses.join(",")}`);
+  const winner = r1.status === 200 ? j1 : j2;
+  const loser = r1.status === 409 ? j1 : j2;
+  assert.equal(winner.ok, true);
+  assert.ok(winner.issuedAccessPass?.accessPassKey?.startsWith("pm_pass_"));
+  assert.equal(loser.ok, false);
+  assert.equal(loser.error, "TX_ALREADY_CONSUMED");
+});
+
+test("AES-256-GCM zero-downtime key rotation: decrypts legacy UPSTASH_REDIS_REST_TOKEN envelopes after setting dedicated PROOFMARKET_VAULT_KEY", () => {
+  const prevVaultKey = process.env.PROOFMARKET_VAULT_KEY;
+  const prevRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  try {
+    // 1. Simulate legacy production record encrypted before dedicated PROOFMARKET_VAULT_KEY existed
+    delete process.env.PROOFMARKET_VAULT_KEY;
+    process.env.UPSTASH_REDIS_REST_TOKEN = "legacy-upstash-token-secret-1234567890";
+    const legacyEnvelope = encryptVaultPayload({ store: "quantgap", intact: true });
+
+    // 2. Operator adds dedicated PROOFMARKET_VAULT_KEY in Render: decrypt must still succeed cleanly
+    process.env.PROOFMARKET_VAULT_KEY = "new-dedicated-pq-vault-key-9876543210";
+    const recovered = decryptVaultPayload(legacyEnvelope);
+    assert.deepEqual(recovered, { store: "quantgap", intact: true });
+
+    // 3. New writes use the dedicated PROOFMARKET_VAULT_KEY and explicit wrong secret still fails closed
+    const newEnvelope = encryptVaultPayload({ store: "quantgap", rotated: true });
+    assert.deepEqual(decryptVaultPayload(newEnvelope), { store: "quantgap", rotated: true });
+    assert.throws(() => decryptVaultPayload(newEnvelope, { secret: "wrong-key" }));
+  } finally {
+    if (prevVaultKey === undefined) delete process.env.PROOFMARKET_VAULT_KEY;
+    else process.env.PROOFMARKET_VAULT_KEY = prevVaultKey;
+    if (prevRedisToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    else process.env.UPSTASH_REDIS_REST_TOKEN = prevRedisToken;
   }
 });

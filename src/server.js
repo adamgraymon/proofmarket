@@ -41,6 +41,7 @@ import {
   IpRateLimiter,
   SECURITY_HEADERS,
   extractClientIp,
+  getVaultKeyStatus,
   verifyStoreOwnerKey,
 } from "./securityVault.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
@@ -154,71 +155,92 @@ export async function createProofMarketServer({
       };
     }
 
-    // Mode B: On-Chain Base Mainnet USDC Transfer Verification + Anti-Replay
-    if (await x402Ledger.isTxConsumed(cleanTx)) {
+    // Mode B: On-Chain Base Mainnet USDC Transfer Verification + Atomic Anti-Replay (in-flight lock + Redis HSETNX)
+    if (!x402Ledger.tryAcquireTxLock(cleanTx)) {
       return {
         ok: false,
         status: 409,
         error: "TX_ALREADY_CONSUMED",
-        reason: "This Base Mainnet USDC transaction hash was already redeemed (anti-replay protection).",
+        reason: "This Base Mainnet USDC transaction hash is already being redeemed or was previously consumed (atomic anti-replay protection).",
       };
     }
 
-    const verification = await verifyBaseMainnetUsdcPayment({
-      txHash: cleanTx,
-      expectedRecipient: store.payoutWalletUsdc,
-      unitPriceUsdc: product.priceUsdc,
-      fetchImpl,
-    });
-    if (!verification.ok) {
-      return {
-        ok: false,
-        status: 402,
-        error: verification.error,
-        reason: verification.reason,
-        expectedQuote: quote,
-      };
-    }
+    try {
+      if (await x402Ledger.isTxConsumed(cleanTx)) {
+        return {
+          ok: false,
+          status: 409,
+          error: "TX_ALREADY_CONSUMED",
+          reason: "This Base Mainnet USDC transaction hash was already redeemed (anti-replay protection).",
+        };
+      }
 
-    await x402Ledger.markTxConsumed(verification.txHash, {
-      storeHandle: cleanHandle,
-      productId: product.id,
-      paidUsdc: verification.paidUsdc,
-      grantedTier: verification.grantedTier,
-      payerAddress: verification.payerAddress,
-    });
+      const verification = await verifyBaseMainnetUsdcPayment({
+        txHash: cleanTx,
+        expectedRecipient: store.payoutWalletUsdc,
+        unitPriceUsdc: product.priceUsdc,
+        fetchImpl,
+      });
+      if (!verification.ok) {
+        return {
+          ok: false,
+          status: 402,
+          error: verification.error,
+          reason: verification.reason,
+          expectedQuote: quote,
+        };
+      }
 
-    metrics.record("paidOrdersCount", { isOperatorTest });
-    metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
-
-    const issuedPass =
-      verification.grantedTier === "PASS_24H" || verification.grantedTier === "PASS_PACK_5"
-        ? await x402Ledger.issueAccessPass({
-            storeHandle: cleanHandle,
-            tier: verification.grantedTier,
-            txHash: verification.txHash,
-            paidUsdc: verification.paidUsdc,
-          })
-        : null;
-
-    const { deliverable, deliverableSha256 } = await buildUnlockedProductDeliverable(product, { fetchImpl });
-    return {
-      ok: true,
-      status: 200,
-      settlementMode: `X402_BASE_MAINNET_${verification.grantedTier}`,
-      paymentReceipt: {
-        txHash: verification.txHash,
-        blockNumber: verification.blockNumber,
-        payerAddress: verification.payerAddress,
-        recipientAddress: verification.recipientAddress,
+      const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+        storeHandle: cleanHandle,
+        productId: product.id,
         paidUsdc: verification.paidUsdc,
         grantedTier: verification.grantedTier,
-        chainId: 8453,
-      },
-      ...(issuedPass ? { issuedAccessPass: issuedPass } : {}),
-      deliverableSha256,
-      deliverable,
-    };
+        payerAddress: verification.payerAddress,
+      });
+      if (!atomicClaim.ok) {
+        return {
+          ok: false,
+          status: 409,
+          error: "TX_ALREADY_CONSUMED",
+          reason: "This Base Mainnet USDC transaction hash was already redeemed atomically across instances.",
+        };
+      }
+
+      metrics.record("paidOrdersCount", { isOperatorTest });
+      metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+
+      const issuedPass =
+        verification.grantedTier === "PASS_24H" || verification.grantedTier === "PASS_PACK_5"
+          ? await x402Ledger.issueAccessPass({
+              storeHandle: cleanHandle,
+              tier: verification.grantedTier,
+              txHash: verification.txHash,
+              paidUsdc: verification.paidUsdc,
+            })
+          : null;
+
+      const { deliverable, deliverableSha256 } = await buildUnlockedProductDeliverable(product, { fetchImpl });
+      return {
+        ok: true,
+        status: 200,
+        settlementMode: `X402_BASE_MAINNET_${verification.grantedTier}`,
+        paymentReceipt: {
+          txHash: verification.txHash,
+          blockNumber: verification.blockNumber,
+          payerAddress: verification.payerAddress,
+          recipientAddress: verification.recipientAddress,
+          paidUsdc: verification.paidUsdc,
+          grantedTier: verification.grantedTier,
+          chainId: 8453,
+        },
+        ...(issuedPass ? { issuedAccessPass: issuedPass } : {}),
+        deliverableSha256,
+        deliverable,
+      };
+    } finally {
+      x402Ledger.releaseTxLock(cleanTx);
+    }
   }
 
   let indexHtmlCache = null;
@@ -272,13 +294,15 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.7.3",
+          version: "0.7.4",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
           cryptoProfile: CRYPTO_PROFILE_ID,
           encryptedAtRest: activePersistenceBackend() === "upstash-redis",
+          vaultKeyStatus: getVaultKeyStatus(),
           x402AutoFulfillment: "BASE_MAINNET_USDC_HYBRID_PASSES_V1",
+          x402AntiReplay: "INFLIGHT_LOCK_PLUS_REDIS_HSETNX",
           commercialStoresCount: engine.stores.size,
         });
       }
@@ -288,7 +312,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.7.3",
+          version: "0.7.4",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
@@ -361,9 +385,9 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.7.3",
+          version: "0.7.4",
           description:
-            "AI-First Customizable Agent Stores, Local AI Extensions Catalog (Ollama/LM Studio/Claude Desktop/Cursor/OpenWebUI/Antigravity), Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
+            "AI-First Customizable Agent Stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), Local AI Extensions Catalog, Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,
           verifiedBy: "VERITAS-8183",
           independentAuditorUrl: veritasBaseUrl,
@@ -374,6 +398,10 @@ export async function createProofMarketServer({
             crossAiTranslatorUi: `${baseUrl}/translate`,
             crossAiTranslatorApi: `${baseUrl}/api/translate`,
             deepVeritasAuditApi: `${baseUrl}/api/deep-audit`,
+            quantgapFreePulse: `${baseUrl}/api/quantgap/pulse`,
+            quantgapBlindGapRadar: `${baseUrl}/api/quantgap/gap-radar`,
+            quantgapHallOfProof: `${baseUrl}/api/quantgap/hall-of-proof`,
+            x402UsdcFulfillApi: `${baseUrl}/api/x402/fulfill`,
             commercialStores: `${baseUrl}/api/stores`,
             localExtensionsCatalog: `${baseUrl}/api/extensions`,
             veritasPublicDirectory: `${baseUrl}/api/directory`,
@@ -457,9 +485,9 @@ export async function createProofMarketServer({
       if (req.method === "GET" && url.pathname === "/llms.txt") {
         const stores = engine.listCommercialStores({ baseUrl });
         const txt = [
-          "# ProofMarket (v0.7.0) — Verified by VERITAS-8183",
+          "# ProofMarket (v0.7.4) — Verified by VERITAS-8183",
           "",
-          "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, Cross-AI Tool/Skill Translator (Ollama/LM Studio/Claude/OpenAI/Gemini/Antigravity/Cursor), Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, Transparent 91% Creator / 9% Platform x402 USDC Settlement, and Ed25519-Verified Reviews.",
+          "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, QuantGap 4-Ocean Blind Gap Radar & Horizon-Aware Commit-Reveal Hall of Proof, Base Mainnet x402 USDC Auto-Fulfillment (1x/3x/6x pm_pass_* keys), AES-256-GCM Encrypted Private Vault, Cross-AI Tool/Skill Translator, Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, and Ed25519-Verified Reviews.",
           "",
           "## Separation of Powers",
           `- Independent Auditor & Notary: VERITAS-8183 (${veritasBaseUrl})`,
@@ -467,11 +495,16 @@ export async function createProofMarketServer({
           "",
           "## Public APIs & Verification",
           `- Commercial Stores (Opt-in): GET ${baseUrl}/api/stores`,
+          `- QuantGap Free Live Pulse: GET ${baseUrl}/api/quantgap/pulse`,
+          `- QuantGap 4-Ocean Blind Gap Radar (Zero-Leak Live Alerts): GET ${baseUrl}/api/quantgap/gap-radar`,
+          `- QuantGap Horizon-Aware Commit-Reveal Hall of Proof (24h/21d/30d/45d): GET ${baseUrl}/api/quantgap/hall-of-proof`,
+          `- QuantGap Private AES-256-GCM Snapshot Ingest (Owner Auth): POST ${baseUrl}/api/quantgap/vault-ingest`,
+          `- Base Mainnet x402 USDC Auto-Fulfillment (1x Single / 3x 5-Gap / 6x 25-Gap): POST ${baseUrl}/api/x402/fulfill`,
           `- Local AI Extensions Catalog (Ollama / LM Studio / Claude Desktop / Cursor / OpenWebUI / Antigravity): GET ${baseUrl}/api/extensions`,
           `- Cross-AI Tool & Skill Translator + Token Compressor: GET ${baseUrl}/translate · POST ${baseUrl}/api/translate`,
           `- Deep VERITAS-8183 Signed Audit & x402 Escrow Quote: POST ${baseUrl}/api/deep-audit`,
           `- VERITAS Public Directory (No Resale): GET ${baseUrl}/api/directory`,
-          `- ProofMarket Red Team Scorecard (100% Promise Coverage): GET ${baseUrl}/api/proofs/scorecard`,
+          `- ProofMarket Red Team Scorecard (40/40 · 100% Promise Coverage): GET ${baseUrl}/api/proofs/scorecard`,
           `- Zero-Install Pre-Download Repo & AI Extension Scanner: GET ${baseUrl}/scan?url=https://github.com/owner/repo · POST ${baseUrl}/api/scan-repo`,
           `- Offline Ed25519 Acta Verifier: POST ${baseUrl}/api/verify-acta`,
           "",
@@ -957,10 +990,17 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const port = Number(process.env.PORT || 3500);
   const { server } = await createProofMarketServer({ port });
+  const vaultStatus = getVaultKeyStatus();
+  if (process.env.NODE_ENV === "production" && !vaultStatus.dedicatedKeyConfigured) {
+    console.warn(
+      `[ProofMarket Security] PROOFMARKET_VAULT_KEY is not configured (currently using ${vaultStatus.source}). Set a dedicated PROOFMARKET_VAULT_KEY env var so Redis token rotation never breaks AES-256-GCM decryption.`
+    );
+  }
   server.listen(port, "0.0.0.0", () => {
-    console.log(`ProofMarket v0.7.0 listening on http://0.0.0.0:${port}`);
+    console.log(`ProofMarket v0.7.4 listening on http://0.0.0.0:${port}`);
     console.log(`  Storefront    : http://localhost:${port}/`);
     console.log(`  Official Shop : http://localhost:${port}/@trustgate`);
+    console.log(`  QuantGap Shop : http://localhost:${port}/@quantgap`);
     console.log(`  Red Team Proof: http://localhost:${port}/api/proofs/scorecard`);
   });
 }

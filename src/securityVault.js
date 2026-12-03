@@ -36,6 +36,20 @@ export function resolveVaultSecret(explicitSecret = null) {
   return s || EPHEMERAL_FALLBACK_SECRET;
 }
 
+export function getVaultKeyStatus() {
+  const dedicated = Boolean(String(process.env.PROOFMARKET_VAULT_KEY || "").trim());
+  const redisFallback = !dedicated && Boolean(String(process.env.UPSTASH_REDIS_REST_TOKEN || "").trim());
+  return {
+    dedicatedKeyConfigured: dedicated,
+    source: dedicated
+      ? "PROOFMARKET_VAULT_KEY"
+      : redisFallback
+        ? "UPSTASH_REDIS_REST_TOKEN_FALLBACK"
+        : "EPHEMERAL_FALLBACK",
+    rotationSafe: dedicated,
+  };
+}
+
 function deriveAes256Key(secret) {
   const s = resolveVaultSecret(secret);
   if (derivedKeyCache.has(s)) return derivedKeyCache.get(s);
@@ -76,18 +90,50 @@ export function isEncryptedVaultEnvelope(obj) {
   );
 }
 
-export function decryptVaultPayload(envelope, { secret = null } = {}) {
+export function decryptVaultPayload(envelope, { secret = null, fallbackSecrets = null } = {}) {
   if (!isEncryptedVaultEnvelope(envelope)) {
     throw new Error("INVALID_VAULT_ENVELOPE");
   }
-  const key = deriveAes256Key(secret);
   const iv = Buffer.from(envelope.ivHex, "hex");
   const tag = Buffer.from(envelope.tagHex, "hex");
   const ciphertext = Buffer.from(envelope.ciphertextBase64, "base64");
 
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(tag);
-  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  const candidates = [];
+  if (secret) {
+    candidates.push(String(secret));
+  } else {
+    candidates.push(resolveVaultSecret());
+    for (const alt of [
+      process.env.PROOFMARKET_VAULT_PREVIOUS_KEY,
+      process.env.UPSTASH_REDIS_REST_TOKEN,
+    ]) {
+      const clean = String(alt || "").trim();
+      if (clean && !candidates.includes(clean)) candidates.push(clean);
+    }
+  }
+  if (Array.isArray(fallbackSecrets)) {
+    for (const f of fallbackSecrets) {
+      const clean = String(f || "").trim();
+      if (clean && !candidates.includes(clean)) candidates.push(clean);
+    }
+  }
+
+  let decrypted = null;
+  let lastErr = null;
+  for (const cand of candidates) {
+    try {
+      const key = deriveAes256Key(cand);
+      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+      decipher.setAuthTag(tag);
+      decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!decrypted) {
+    throw lastErr || new Error("VAULT_DECRYPT_FAILED");
+  }
 
   const actualSha = crypto.createHash("sha256").update(decrypted).digest("hex");
   if (envelope.plaintextSha256 && actualSha !== envelope.plaintextSha256) {

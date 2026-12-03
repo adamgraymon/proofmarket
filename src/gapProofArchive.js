@@ -262,6 +262,7 @@ export class GapProofArchive {
               severity: entry.severity,
               commitmentSha256: entry.commitmentSha256,
               verificationFormula: "SHA-256(JSON.stringify(revealedPayload)) === commitmentSha256",
+              offlineVerifyCommand: `node -e "import('node:crypto').then(c=>{const p=/* paste revealedPayload JSON */;console.log(c.createHash('sha256').update(JSON.stringify(p),'utf8').digest('hex')==='${entry.commitmentSha256}')})"`,
               originalBlindPreview: entry.blindPreview,
               revealedPayload: entry.revealedPayload,
             });

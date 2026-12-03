@@ -78,6 +78,7 @@ export async function verifyBaseMainnetUsdcPayment({
   expectedRecipient,
   unitPriceUsdc,
   rpcUrl = process.env.BASE_MAINNET_RPC_URL || BASE_MAINNET_RPC_DEFAULT,
+  minBlockNumber = Number(process.env.X402_MIN_BLOCK_NUMBER || 0),
   fetchImpl = fetch,
   timeoutMs = 10000,
 } = {}) {
@@ -124,6 +125,20 @@ export async function verifyBaseMainnetUsdcPayment({
     return { ok: false, error: "TX_REVERTED_ONCHAIN", reason: "Transaction did not succeed on Base Mainnet (status != 0x1)." };
   }
 
+  const receiptBlockNum = receipt.blockNumber ? Number.parseInt(String(receipt.blockNumber), 16) : Number.NaN;
+  const minBlockFloor = Number(minBlockNumber || 0);
+  if (Number.isFinite(minBlockFloor) && minBlockFloor > 0) {
+    if (!Number.isFinite(receiptBlockNum) || receiptBlockNum < minBlockFloor) {
+      return {
+        ok: false,
+        error: "TX_BLOCK_TOO_OLD",
+        reason: `Transaction block ${Number.isFinite(receiptBlockNum) ? receiptBlockNum : "unknown"} is below minimum accepted Base Mainnet block floor (${minBlockFloor}).`,
+        blockNumber: receipt.blockNumber || null,
+        minBlockNumber: minBlockFloor,
+      };
+    }
+  }
+
   let matchedUnits = 0n;
   let payerAddress = null;
   for (const log of receipt.logs || []) {
@@ -167,6 +182,7 @@ export async function verifyBaseMainnetUsdcPayment({
     ok: true,
     txHash: cleanHash,
     blockNumber: receipt.blockNumber || null,
+    blockNumberDecimal: Number.isFinite(receiptBlockNum) ? receiptBlockNum : null,
     payerAddress,
     recipientAddress: recipient,
     paidUsdc,
@@ -180,7 +196,20 @@ export class X402FulfillmentLedger {
     this.fetchImpl = fetchImpl;
     this.ephemeralMemoryOnly = Boolean(ephemeralMemoryOnly);
     this.usedTxs = new Map();
+    this.inFlightTxs = new Set();
     this.passes = new Map();
+  }
+
+  tryAcquireTxLock(txHash) {
+    const clean = String(txHash || "").trim().toLowerCase();
+    if (!clean || this.usedTxs.has(clean) || this.inFlightTxs.has(clean)) return false;
+    this.inFlightTxs.add(clean);
+    return true;
+  }
+
+  releaseTxLock(txHash) {
+    const clean = String(txHash || "").trim().toLowerCase();
+    if (clean) this.inFlightTxs.delete(clean);
   }
 
   async isTxConsumed(txHash) {
@@ -194,6 +223,25 @@ export class X402FulfillmentLedger {
       }
     }
     return false;
+  }
+
+  async consumeTxAtomically(txHash, meta = {}) {
+    const clean = String(txHash || "").trim().toLowerCase();
+    if (!clean || this.usedTxs.has(clean)) {
+      return { ok: false, alreadyConsumed: true };
+    }
+    const record = { ...meta, consumedAt: new Date().toISOString() };
+    if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
+      const inserted = await runUpstashCommand(["HSETNX", REDIS_USED_TX_KEY, clean, JSON.stringify(record)], {
+        fetchImpl: this.fetchImpl,
+      });
+      if (Number(inserted) !== 1) {
+        this.usedTxs.set(clean, { persisted: true, alreadyConsumed: true });
+        return { ok: false, alreadyConsumed: true };
+      }
+    }
+    this.usedTxs.set(clean, record);
+    return { ok: true, alreadyConsumed: false, record };
   }
 
   async markTxConsumed(txHash, meta = {}) {

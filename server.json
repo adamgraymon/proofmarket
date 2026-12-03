@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.adamgraymon/proofmarket",
-  "version": "0.7.3",
-  "description": "Verified AI agent stores (/@handle), Local AI Extensions, Cross-AI Translator & Repo Scanner.",
+  "version": "0.7.4",
+  "description": "Verified AI agent stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), Base Mainnet x402 USDC fulfillment, Cross-AI Translator & Repo Scanner.",
   "websiteUrl": "https://proofmarket-z9dq.onrender.com",
   "repository": {
     "url": "https://github.com/adamgraymon/proofmarket",

@@ -1,0 +1,32 @@
+name: QuantGap Hall of Proof Archive Heartbeat (2x Daily · Render-Free-Safe)
+
+on:
+  schedule:
+    # Twice daily only (06:00 & 18:00 UTC) so Render Free Tier's shared 750h/mo pool
+    # stays reserved for Own_adam 24/7 while keeping Hall of Proof snapshots fresh.
+    - cron: '0 6,18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proofmarket-hall-of-proof-heartbeat
+  cancel-in-progress: true
+
+jobs:
+  archive-heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake ProofMarket /healthz (operator header to avoid inflating metrics)
+        run: |
+          echo "Checking ProofMarket /healthz..."
+          curl -fsSL -H "x-proofmarket-test: 1" --retry 3 --retry-delay 10 --max-time 60 https://proofmarket-z9dq.onrender.com/healthz
+          echo ""
+
+      - name: Commit Fresh 4-Ocean Snapshot into Horizon-Aware Hall of Proof
+        run: |
+          echo "Archiving 4-Ocean Hall of Proof snapshot (x-proofmarket-test: 1)..."
+          curl -fsSL -H "x-proofmarket-test: 1" --retry 2 --retry-delay 5 --max-time 60 "https://proofmarket-z9dq.onrender.com/api/quantgap/gap-radar" | head -c 500
+          echo ""
