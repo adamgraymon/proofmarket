@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.adamgraymon/proofmarket",
   "version": "0.7.4",
-  "description": "Verified AI agent stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), Base Mainnet x402 USDC fulfillment, Cross-AI Translator & Repo Scanner.",
+  "description": "VERITAS AI stores, 4-Ocean Gap Radar, Commit-Reveal Hall of Proof & Base x402 USDC fulfillment.",
   "websiteUrl": "https://proofmarket-z9dq.onrender.com",
   "repository": {
     "url": "https://github.com/adamgraymon/proofmarket",
