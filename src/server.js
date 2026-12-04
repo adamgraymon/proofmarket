@@ -296,7 +296,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.8.0",
+          version: "0.8.1",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -314,7 +314,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.8.0",
+          version: "0.8.1",
           cryptoProfile: CRYPTO_PROFILE_ID,
           commercialStoresCount: engine.stores.size,
         });
@@ -331,7 +331,9 @@ export async function createProofMarketServer({
       }
 
       if (req.method === "GET" && url.pathname === "/api/quantgap/gap-radar") {
-        metrics.record("quantgapGapRadarCalls", { isOperatorTest });
+        if (url.searchParams.get("autoload") !== "1") {
+          metrics.record("quantgapGapRadarCalls", { isOperatorTest });
+        }
         const filterClass =
           url.searchParams.get("ocean") ||
           url.searchParams.get("class") ||
@@ -373,7 +375,9 @@ export async function createProofMarketServer({
       }
 
       if (req.method === "GET" && url.pathname === "/api/quantgap/hall-of-proof") {
-        metrics.record("quantgapHallOfProofCalls", { isOperatorTest });
+        if (url.searchParams.get("autoload") !== "1") {
+          metrics.record("quantgapHallOfProofCalls", { isOperatorTest });
+        }
         await defaultGapProofArchive.ensureLoaded();
         if (defaultGapProofArchive.records.length === 0) {
           await fetchQuantGapBlindGapRadar({ storeBaseUrl: baseUrl, filterClass: "ALL", fetchImpl });
@@ -387,7 +391,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.8.0",
+          version: "0.8.1",
           description:
             "AI-First Customizable Agent Stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), Local AI Extensions Catalog, Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,

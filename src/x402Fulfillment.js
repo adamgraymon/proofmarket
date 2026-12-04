@@ -464,11 +464,20 @@ export async function fetchRealtimeCryptoOverlay({ fetchImpl = fetch } = {}) {
           if (idx >= 0 && ctxs[idx]) {
             const px = Number(ctxs[idx].markPx);
             const fr1h = Number(ctxs[idx].funding);
+            const oiCoins = Number(ctxs[idx].openInterest || 0);
+            const dayVol = Number(ctxs[idx].dayNtlVlm || 0);
+            const prem = Number(ctxs[idx].premium || 0);
             if (Number.isFinite(px) && px > 0 && Number.isFinite(fr1h)) {
+              const oiUsd = Number.isFinite(oiCoins) ? Math.round(oiCoins * px) : 0;
+              const volUsd = Number.isFinite(dayVol) ? Math.round(dayVol) : 0;
               overlay.hyperliquidPerp[coin] = {
                 markPrice: Number(px.toFixed(px >= 100 ? 2 : 5)),
                 funding1hPct: Number((fr1h * 100).toFixed(5)),
                 annualizedAprPct: Number((fr1h * 24 * 365 * 100).toFixed(2)),
+                openInterestUsd: oiUsd,
+                dayVolumeUsd: volUsd,
+                oiToVolumeRatio: volUsd > 0 ? Number((oiUsd / volUsd).toFixed(2)) : 0,
+                oraclePremiumBps: Number.isFinite(prem) ? Number((prem * 10000).toFixed(2)) : 0,
               };
             }
           }
@@ -640,6 +649,34 @@ export function computePermissionlessOnChainPerpGaps(realtimeOverlay) {
 
   gaps.sort((a, b) => b.compositeScore - a.compositeScore);
   return gaps;
+}
+
+/**
+ * Computes Hyperliquid Smart Flow / Open-Interest Congestion & Oracle Premium Skew across tracked assets.
+ * Zero extra API calls (derived directly from metaAndAssetCtxs).
+ */
+export function computeHyperliquidSmartFlowOi(realtimeOverlay) {
+  const hlMap = realtimeOverlay?.hyperliquidPerp || {};
+  const list = [];
+  for (const coin of TRACKED_PERP_ASSETS) {
+    const q = hlMap[coin];
+    if (!q || !Number.isFinite(Number(q.openInterestUsd))) continue;
+    const premBps = Number(q.oraclePremiumBps || 0);
+    const oiToVol = Number(q.oiToVolumeRatio || 0);
+    list.push({
+      asset: coin,
+      openInterestUsdM: Number((Number(q.openInterestUsd) / 1e6).toFixed(2)),
+      dayVolumeUsdM: Number((Number(q.dayVolumeUsd || 0) / 1e6).toFixed(2)),
+      oiToVolumeRatio: oiToVol,
+      oraclePremiumBps: premBps,
+      annualizedAprPct: Number(q.annualizedAprPct || 0),
+      flowRegime:
+        premBps >= 2 ? "AGGRESSIVE_LONG_PREMIUM" : premBps <= -2 ? "AGGRESSIVE_SHORT_DISCOUNT" : oiToVol >= 1.2 ? "HIGH_OI_CONGESTION" : "BALANCED",
+      congestionScore: Number((Math.abs(premBps) * 2 + oiToVol * 3).toFixed(2)),
+    });
+  }
+  list.sort((a, b) => b.congestionScore - a.congestionScore);
+  return list;
 }
 
 /**

@@ -18,6 +18,7 @@
 
 import crypto from "node:crypto";
 import {
+  computeHyperliquidSmartFlowOi,
   computeMultiVenueCryptoGaps,
   computePermissionlessOnChainPerpGaps,
   fetchRealtimeCryptoOverlay,
@@ -346,6 +347,77 @@ export async function fetchClassDTreasuryData({ fetchImpl = fetch, forceRefresh 
   return { ...out, servedFromCache: false };
 }
 
+let cacheCftc = null;
+let cacheCftcAt = 0;
+
+/**
+ * U.S. CFTC Disaggregated COT — Managed Money (Quant Funds & CTAs) in WTI, RBOB, NatGas & Gold (100% Public Domain).
+ */
+export async function fetchOcean2CftcManagedMoneyData({ fetchImpl = fetch, forceRefresh = false } = {}) {
+  const now = Date.now();
+  if (!forceRefresh && cacheCftc && now - cacheCftcAt < 6 * 3600 * 1000) {
+    return { ...cacheCftc, servedFromCache: true };
+  }
+
+  const out = {
+    fetchedAtUtc: new Date(now).toISOString(),
+    reportDate: null,
+    markets: [],
+  };
+
+  try {
+    const url =
+      "https://publicreporting.cftc.gov/resource/72hh-3qpy.json?$limit=220&$order=report_date_as_yyyy_mm_dd%20DESC";
+    const r = await fetchImpl(url, {
+      headers: { "User-Agent": "ProofMarket-Oceans/0.8" },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (r.ok) {
+      const rows = await r.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        const latestDate = String(rows[0].report_date_as_yyyy_mm_dd || "").slice(0, 10);
+        out.reportDate = latestDate || null;
+        const latestRows = rows.filter((x) => String(x.report_date_as_yyyy_mm_dd || "").slice(0, 10) === latestDate);
+        const matchers = [
+          { code: "WTI_CRUDE", rx: /^CRUDE OIL, LIGHT SWEET - NEW YORK MERCANTILE EXCHANGE/i },
+          { code: "RBOB_GASOLINE", rx: /^GASOLINE RBOB - NEW YORK MERCANTILE EXCHANGE/i },
+          { code: "NATURAL_GAS", rx: /^NAT GAS NYME - NEW YORK MERCANTILE EXCHANGE/i },
+          { code: "GOLD_COMEX", rx: /^GOLD - COMMODITY EXCHANGE INC\./i },
+        ];
+        for (const m of matchers) {
+          const row = latestRows.find((x) => m.rx.test(String(x.market_and_exchange_names || "")));
+          if (!row) continue;
+          const mmLong = Number(row.m_money_positions_long_all || 0);
+          const mmShort = Number(row.m_money_positions_short_all || 0);
+          const netMM = mmLong - mmShort;
+          const chgNet = Number(row.change_in_m_money_long_all || 0) - Number(row.change_in_m_money_short_all || 0);
+          const longShortRatio = mmShort > 0 ? Number((mmLong / mmShort).toFixed(2)) : mmLong > 0 ? 99 : 1;
+          out.markets.push({
+            commodity: m.code,
+            exchangeMarket: String(row.market_and_exchange_names || "").trim(),
+            reportDate: latestDate,
+            managedMoneyLong: mmLong,
+            managedMoneyShort: mmShort,
+            netManagedMoney: netMM,
+            weeklyNetChange: chgNet,
+            longShortRatio,
+            openInterestAll: Number(row.open_interest_all || 0),
+            crowdingRegime:
+              longShortRatio >= 4 ? "EXTREME_QUANT_LONG_CROWDING" : longShortRatio <= 0.4 ? "EXTREME_QUANT_SHORT_CROWDING" : "BALANCED",
+          });
+        }
+      }
+    }
+  } catch {
+    /* non-fatal */
+  }
+
+  out.markets.sort((a, b) => Math.max(b.longShortRatio, 1 / Math.max(0.01, b.longShortRatio)) - Math.max(a.longShortRatio, 1 / Math.max(0.01, a.longShortRatio)));
+  cacheCftc = out;
+  cacheCftcAt = now;
+  return { ...out, servedFromCache: false };
+}
+
 /**
  * Builds the 4 Great Oceans Blind Gap Radar payload (strictly zero identity/ticker/contract/direction leaks).
  */
@@ -356,6 +428,7 @@ export function buildMultiClassBlindGapRadar(
     classBData = null,
     classCData = null,
     classDTreasury = null,
+    cftcManagedMoney = null,
     filterOcean = null,
     filterClass = "ALL",
     storeBaseUrl = "https://proofmarket-z9dq.onrender.com",
@@ -377,6 +450,7 @@ export function buildMultiClassBlindGapRadar(
     const noKycOnChainGaps = computePermissionlessOnChainPerpGaps(classAOverlay).filter(
       (g) => g.fundingAprDivergencePct >= 0.5 || g.markSpreadBps >= 1.5
     );
+    const smartFlowOi = computeHyperliquidSmartFlowOi(classAOverlay);
     const dvolVals = Object.values(classBData?.dvol || {});
     const termList = Array.isArray(classBData?.futuresTermStructure) ? classBData.futuresTermStructure : [];
     const dexSpreads = (classCData?.spreads || []).filter((s) => s.absSpreadBps >= 1.0);
@@ -407,6 +481,11 @@ export function buildMultiClassBlindGapRadar(
     if (dexSpreads.length > 0) {
       subGaps.push(`DEX vs. CEX Spot: ${dexSpreads[0].absSpreadBps} bps executable spread (${dexSpreads.length}/${classCData?.assetsComparedCount || 6} active)`);
       bump(dexSpreads[0].absSpreadBps >= 20 ? "HIGH" : dexSpreads[0].absSpreadBps >= 7 ? "MEDIUM" : "WATCH");
+    }
+    if (smartFlowOi.length > 0 && (Math.abs(smartFlowOi[0].oraclePremiumBps) >= 1.5 || smartFlowOi[0].oiToVolumeRatio >= 1.2)) {
+      const topFlow = smartFlowOi[0];
+      subGaps.push(`Smart Flow OI Congestion: ${topFlow.oiToVolumeRatio}x OI/Vol · ${topFlow.oraclePremiumBps} bps oracle skew (${topFlow.flowRegime})`);
+      bump(Math.abs(topFlow.oraclePremiumBps) >= 3.5 || topFlow.oiToVolumeRatio >= 1.8 ? "HIGH" : "MEDIUM");
     }
 
     if (subGaps.length > 0) {
@@ -457,6 +536,15 @@ export function buildMultiClassBlindGapRadar(
     if (Number.isFinite(Number(energy.cushing_utilization_pct))) {
       subGaps.push(`Physical Storage & Tankers: ${energy.cushing_utilization_pct}% hub utilization · 4w flow ${energy.cushing_flow_4w_mmbbl ?? "N/A"} MMbbl`);
       if (Number(energy.cushing_utilization_pct) < 35 || Number(energy.cushing_utilization_pct) > 80) sev = "HIGH";
+      else if (sev === "WATCH") sev = "MEDIUM";
+    }
+    const cftcMkts = Array.isArray(cftcManagedMoney?.markets) ? cftcManagedMoney.markets : [];
+    if (cftcMkts.length > 0) {
+      const topCftc = cftcMkts[0];
+      subGaps.push(
+        `CFTC Quant Funds (Managed Money): ${topCftc.longShortRatio}x Long/Short skew · weekly shift ${topCftc.weeklyNetChange >= 0 ? "+" : ""}${topCftc.weeklyNetChange} contracts (${cftcMkts.length} commodities tracked)`
+      );
+      if (topCftc.longShortRatio >= 4 || topCftc.longShortRatio <= 0.4) sev = "HIGH";
       else if (sev === "WATCH") sev = "MEDIUM";
     }
 
@@ -666,11 +754,12 @@ export async function fetchAllFourClassesLive({
   fetchImpl = fetch,
   forceRefresh = false,
 } = {}) {
-  const [classAOverlay, classBData, classCData, classDTreasury] = await Promise.all([
+  const [classAOverlay, classBData, classCData, classDTreasury, cftcManagedMoney] = await Promise.all([
     fetchRealtimeCryptoOverlay({ fetchImpl }),
     fetchClassBOptionsVolData({ fetchImpl, forceRefresh }),
     fetchClassCDexCexData({ fetchImpl, forceRefresh }),
     fetchClassDTreasuryData({ fetchImpl, forceRefresh }),
+    fetchOcean2CftcManagedMoneyData({ fetchImpl, forceRefresh }),
   ]);
 
   const t = quantgapDoc?.telemetry || {};
@@ -679,6 +768,7 @@ export async function fetchAllFourClassesLive({
     OCEAN_CRYPTO: {
       ocean: OCEAN_CATALOG.OCEAN_CRYPTO,
       agentExecutableOnChainGaps: computePermissionlessOnChainPerpGaps(classAOverlay),
+      hyperliquidSmartFlowOi: computeHyperliquidSmartFlowOi(classAOverlay),
       perpFundingAndBasisGaps: computeMultiVenueCryptoGaps(classAOverlay),
       options30dDvolAndTermStructure: {
         dvol: classBData.dvol,
@@ -690,6 +780,7 @@ export async function fetchAllFourClassesLive({
       ocean: OCEAN_CATALOG.OCEAN_ENERGY,
       physicalEnergyAndTankers: t.physical_energy_and_tankers || null,
       verified15yEiaSpreads: t.verified_statistical_arbitrage_gaps || null,
+      cftcManagedMoneyQuantFunds: cftcManagedMoney,
     },
     OCEAN_INSIDERS: {
       ocean: OCEAN_CATALOG.OCEAN_INSIDERS,
@@ -708,6 +799,7 @@ export async function fetchAllFourClassesLive({
     classBData,
     classCData,
     classDTreasury,
+    cftcManagedMoney,
     unlockedOceans,
     unlockedClassifiedMatrix: unlockedOceans,
   };

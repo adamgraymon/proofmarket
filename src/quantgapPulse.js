@@ -379,6 +379,7 @@ export async function fetchQuantGapBlindGapRadar({
     classBData: allFour.classBData,
     classCData: allFour.classCData,
     classDTreasury: allFour.classDTreasury,
+    cftcManagedMoney: allFour.cftcManagedMoney,
     filterClass,
     storeBaseUrl,
   });

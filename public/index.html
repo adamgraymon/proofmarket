@@ -479,15 +479,22 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           }
         </div>
       `;
+      if (store.handle === "quantgap") {
+        loadQuantGapBlindRadar("ALL", true);
+        loadQuantGapHallOfProof(true);
+      }
     }
 
-    async function loadQuantGapBlindRadar(filterOcean = "ALL") {
+    async function loadQuantGapBlindRadar(filterOcean = "ALL", isAutoLoad = false) {
       const box = document.getElementById("quantgapRadarBox");
       if (!box) return;
       const oc = String(filterOcean || "ALL").toUpperCase();
-      box.innerHTML = `<div class="status-box muted">⚡ Scanning the 4 Great Oceans (${esc(oc)}): 🌊 Crypto · 🛢️ Physical Energy · 🏛️ SEC Insiders · 💵 Macro Treasuries...</div>`;
+      box.innerHTML = `<div class="status-box muted">⚡ Scanning the 4 Great Oceans (${esc(oc)}): 🌊 Crypto · 🛢️ Physical Energy + CFTC Quant Funds · 🏛️ SEC Insiders · 💵 Macro Treasuries...</div>`;
       try {
-        const q = oc && oc !== "ALL" ? `?ocean=${encodeURIComponent(oc)}` : "";
+        const params = new URLSearchParams();
+        if (oc && oc !== "ALL") params.set("ocean", oc);
+        if (isAutoLoad) params.set("autoload", "1");
+        const q = params.toString() ? `?${params.toString()}` : "";
         const d = await fetch(`/api/quantgap/gap-radar${q}`).then((r) => r.json());
         if (!d.ok) {
           box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)}</div>`;
@@ -569,12 +576,13 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       }
     }
 
-    async function loadQuantGapHallOfProof() {
+    async function loadQuantGapHallOfProof(isAutoLoad = false) {
       const box = document.getElementById("quantgapMuseumBox");
       if (!box) return;
-      box.innerHTML = `<div class="status-box muted">🏛️ Loading 24h Commit-Reveal Hall of Proof (SHA-256 sealed vault)...</div>`;
+      box.innerHTML = `<div class="status-box muted">🏛️ Loading Horizon-Aware Commit-Reveal Hall of Proof (SHA-256 sealed vault)...</div>`;
       try {
-        const d = await fetch("/api/quantgap/hall-of-proof").then((r) => r.json());
+        const q = isAutoLoad ? "?limit=24&autoload=1" : "?limit=24";
+        const d = await fetch(`/api/quantgap/hall-of-proof${q}`).then((r) => r.json());
         if (!d.ok) {
           box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)}</div>`;
           return;

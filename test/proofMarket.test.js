@@ -12,6 +12,7 @@ import {
   BASE_MAINNET_USDC_CHECKSUM,
   ERC20_TRANSFER_TOPIC,
   buildStandardX402Challenge,
+  computeHyperliquidSmartFlowOi,
   computePermissionlessOnChainPerpGaps,
   extractTxHashFromXPaymentHeader,
   verifyBaseMainnetUsdcPayment,
@@ -374,9 +375,9 @@ test("QuantGap Private Vault Ingest (/api/quantgap/vault-ingest): enforces 401/4
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
 
-  // /healthz reports v0.8.0 hardening & x402 standard telemetry
+  // /healthz reports v0.8.1 hardening & x402 standard telemetry
   const health = await fetch(`${base}/healthz`).then((r) => r.json());
-  assert.equal(health.version, "0.8.0");
+  assert.equal(health.version, "0.8.1");
   assert.equal(health.x402AntiReplay, "INFLIGHT_LOCK_PLUS_REDIS_HSETNX");
   assert.equal(typeof health.vaultKeyStatus?.dedicatedKeyConfigured, "boolean");
 
@@ -578,4 +579,33 @@ test("Standard x402 v1 challenge (accepts[]), X-PAYMENT parser & 100% Permission
   assert.equal(noKyc[0].fundingAprDivergencePct, 20);
   assert.equal(noKyc[0].agentExecutableOnChainRoute, "SHORT_SOL_HYPERLIQUID / LONG_SOL_DYDX_V4");
   assert.ok(!JSON.stringify(noKyc).includes("KRAKEN"), "No-KYC route must never depend on Kraken");
+});
+
+test("Hyperliquid Smart Flow OI Congestion & CFTC Managed Money Quant Funds: computed accurately and strictly redacted in blind mode", () => {
+  const overlay = {
+    realtimeFetchedAtUtc: "2026-12-03T23:30:00Z",
+    hyperliquidPerp: {
+      LINK: { markPrice: 8.72, annualizedAprPct: 10.95, openInterestUsd: 29_300_000, dayVolumeUsd: 14_200_000, oiToVolumeRatio: 2.07, oraclePremiumBps: -1.36 },
+      AVAX: { markPrice: 6.34, annualizedAprPct: 9.29, openInterestUsd: 10_900_000, dayVolumeUsd: 12_600_000, oiToVolumeRatio: 0.86, oraclePremiumBps: -4.44 },
+    },
+  };
+  const smartFlow = computeHyperliquidSmartFlowOi(overlay);
+  assert.equal(smartFlow.length, 2);
+  assert.equal(smartFlow[0].asset, "AVAX");
+  assert.equal(smartFlow[0].flowRegime, "AGGRESSIVE_SHORT_DISCOUNT");
+
+  const blind = buildMultiClassBlindGapRadar({
+    classAOverlay: overlay,
+    cftcManagedMoney: {
+      reportDate: "2026-11-24",
+      markets: [
+        { commodity: "GOLD_COMEX", longShortRatio: 5.72, weeklyNetChange: -1531, crowdingRegime: "EXTREME_QUANT_LONG_CROWDING" },
+        { commodity: "RBOB_GASOLINE", longShortRatio: 6.85, weeklyNetChange: -5600, crowdingRegime: "EXTREME_QUANT_LONG_CROWDING" },
+      ],
+    },
+  });
+  const json = JSON.stringify(blind);
+  assert.ok(json.includes("Smart Flow OI Congestion"), "Blind Ocean 1 must surface Smart Flow OI Congestion preview");
+  assert.ok(json.includes("CFTC Quant Funds (Managed Money)"), "Blind Ocean 2 must surface CFTC Quant Funds preview");
+  assert.ok(!/\b(AVAX|LINK|GOLD_COMEX|RBOB_GASOLINE)\b/.test(json), "Must never leak crypto tickers or CFTC commodity names in blind mode");
 });
