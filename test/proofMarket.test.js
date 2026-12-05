@@ -8,6 +8,17 @@ import { buildBlindGapRadar, loadQuantGapCanonicalSnapshot } from "../src/quantg
 import { decryptVaultPayload, encryptVaultPayload, hashSecretSha256 } from "../src/securityVault.js";
 import { createProofMarketServer } from "../src/server.js";
 import {
+  ERC8183_ESCROW_CONTRACT_BASE,
+  ERC8183_JOB_FUNDED_TOPIC,
+  buildErc8183EscrowOrderPlan,
+  calculateErc8183EscrowFeeMicro,
+  decodeErc8021DataSuffix,
+  encodeErc20ApproveCalldata,
+  encodeErc8021DataSuffix,
+  encodeErc8183OpenAndFundJobCalldata,
+  getConfiguredBaseBuilderCodes,
+} from "../src/baseOnchainBuilders.js";
+import {
   BASE_MAINNET_USDC_ADDRESS,
   BASE_MAINNET_USDC_CHECKSUM,
   ERC20_TRANSFER_TOPIC,
@@ -16,6 +27,7 @@ import {
   computePermissionlessOnChainPerpGaps,
   encodeErc20TransferCalldata,
   extractTxHashFromXPaymentHeader,
+  verifyBaseMainnetErc8183JobFunded,
   verifyBaseMainnetUsdcPayment,
 } from "../src/x402Fulfillment.js";
 
@@ -376,9 +388,11 @@ test("QuantGap Private Vault Ingest (/api/quantgap/vault-ingest): enforces 401/4
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
 
-  // /healthz reports v0.8.2 hardening & x402 standard telemetry
+  // /healthz reports v0.8.3 hardening, ERC-8021 Base Builder Codes & ERC-8183 Escrow telemetry
   const health = await fetch(`${base}/healthz`).then((r) => r.json());
-  assert.equal(health.version, "0.8.2");
+  assert.equal(health.version, "0.8.3");
+  assert.equal(health.baseBuilderAttribution?.standard, "ERC-8021");
+  assert.equal(health.erc8183EscrowSupport?.contract, ERC8183_ESCROW_CONTRACT_BASE);
   assert.equal(health.x402AntiReplay, "INFLIGHT_LOCK_PLUS_REDIS_HSETNX");
   assert.equal(typeof health.vaultKeyStatus?.dedicatedKeyConfigured, "boolean");
 
@@ -617,4 +631,171 @@ test("Hyperliquid Smart Flow OI Congestion & CFTC Managed Money Quant Funds: com
   assert.ok(json.includes("Smart Flow OI Congestion"), "Blind Ocean 1 must surface Smart Flow OI Congestion preview");
   assert.ok(json.includes("CFTC Quant Funds (Managed Money)"), "Blind Ocean 2 must surface CFTC Quant Funds preview");
   assert.ok(!/\b(AVAX|LINK|GOLD_COMEX|RBOB_GASOLINE)\b/.test(json), "Must never leak crypto tickers or CFTC commodity names in blind mode");
+});
+
+test("ERC-8021 Base Builder Codes: canonical Schema ID 0 golden vector, calldata round-trip & env safety", () => {
+  // Golden vector from official ERC-8021 Canonical Schema 0 spec ("baseapp")
+  assert.equal(
+    encodeErc8021DataSuffix(["baseapp"]),
+    "0x62617365617070070080218021802180218021802180218021"
+  );
+
+  // Unset environment must NEVER inject fake/unregistered builder codes
+  assert.deepEqual(getConfiguredBaseBuilderCodes({}), []);
+  const plainCalldata = encodeErc20TransferCalldata("0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4", "50000", []);
+  assert.equal(plainCalldata.length, 138);
+  assert.equal(decodeErc8021DataSuffix(plainCalldata).present, false);
+
+  // Appending single & multiple Base Builder Codes preserves exact base ERC-20 calldata + decodes cleanly
+  const taggedCalldata = encodeErc20TransferCalldata(
+    "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4",
+    "50000",
+    ["bc_proofmarket", "veritas8183"]
+  );
+  assert.ok(taggedCalldata.startsWith(plainCalldata));
+  assert.ok(taggedCalldata.endsWith("80218021802180218021802180218021"));
+  const decoded = decodeErc8021DataSuffix(taggedCalldata);
+  assert.equal(decoded.present, true);
+  assert.equal(decoded.schemaId, 0);
+  assert.deepEqual(decoded.codes, ["bc_proofmarket", "veritas8183"]);
+  assert.equal(decoded.baseCalldataHex, plainCalldata);
+});
+
+test("ERC-8183 TrustGateEscrow8183: viem-verified openAndFundJob ABI, /api/escrow/prepare & /api/escrow/verify", async (t) => {
+  // 1. Exact byte-for-byte match against viem encodeFunctionData("openAndFundJob")
+  const jobId = `0x${"11".repeat(32)}`;
+  const buyer = "0x1111111111111111111111111111111111111111";
+  const provider = "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4";
+  const openCalldata = encodeErc8183OpenAndFundJobCalldata(
+    { jobId, buyer, provider, microUnits: 1_000_000n, timeoutSeconds: 3600 },
+    []
+  );
+  assert.equal(
+    openCalldata,
+    "0xc886b16311111111111111111111111111111111111111111111111111111111111111110000000000000000000000001111111111111111111111111111111111111111000000000000000000000000861ac49f8299c45cca6bd9f0254080fd82061ac400000000000000000000000000000000000000000000000000000000000f42400000000000000000000000000000000000000000000000000000000000000e10"
+  );
+
+  // 2. Contract fee math & ticket floor/cap checks
+  assert.equal(calculateErc8183EscrowFeeMicro(1_000_000n), 20_000n); // $0.02 min floor
+  assert.equal(calculateErc8183EscrowFeeMicro(5_000_000n), 75_000n); // 1.50%
+  assert.equal(calculateErc8183EscrowFeeMicro(20_000_000n), 200_000n); // 1.00% volume discount
+  assert.equal(buildErc8183EscrowOrderPlan({ provider, amountUsdc: 0.05 }).error, "ERC8183_MIN_TICKET_NOT_MET");
+  assert.equal(buildErc8183EscrowOrderPlan({ provider, amountUsdc: 501 }).error, "ERC8183_MAX_CAP_EXCEEDED");
+
+  // 3. Approve calldata exact selector + ERC-8021 suffix
+  const approveHex = encodeErc20ApproveCalldata(ERC8183_ESCROW_CONTRACT_BASE, 1_000_000n, ["bc_test8021"]);
+  assert.ok(approveHex.startsWith("0x095ea7b3"));
+  assert.deepEqual(decodeErc8021DataSuffix(approveHex).codes, ["bc_test8021"]);
+
+  // 4. End-to-end HTTP /api/escrow/prepare & /api/escrow/verify with mocked Base Mainnet JobFunded receipt
+  const txHash = `0x${"ef".repeat(32)}`;
+  const prevBuilderCode = process.env.BASE_BUILDER_CODE;
+  process.env.BASE_BUILDER_CODE = "bc_test8021";
+  t.after(() => {
+    if (prevBuilderCode === undefined) delete process.env.BASE_BUILDER_CODE;
+    else process.env.BASE_BUILDER_CODE = prevBuilderCode;
+  });
+
+  let trustgateProvider = "";
+  const mockRpc = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        status: "0x1",
+        blockNumber: "0x200",
+        logs: [
+          {
+            address: ERC8183_ESCROW_CONTRACT_BASE,
+            topics: [
+              ERC8183_JOB_FUNDED_TOPIC,
+              jobId,
+              `0x${"0".repeat(24)}${buyer.slice(2)}`,
+              `0x${"0".repeat(24)}${trustgateProvider.slice(2).toLowerCase()}`,
+            ],
+            // usdcAmount = 1_000_000 (0xf4240), feeAmount = 20_000 (0x4e20), expiresAt = 1800000000 (0x6b49d200)
+            data: `0x${(1_000_000n).toString(16).padStart(64, "0")}${(20_000n).toString(16).padStart(64, "0")}${(1800000000n).toString(16).padStart(64, "0")}`,
+          },
+        ],
+      },
+    }),
+  });
+
+  const { server, engine } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+    ephemeralMemoryOnly: true,
+    fetchImpl: mockRpc,
+  });
+  trustgateProvider = engine.getStore("trustgate").payoutWalletUsdc;
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // Prepare bundle for >= $0.50 USDC with ERC-8021 attribution
+  const prepRes = await fetch(`${base}/api/escrow/prepare`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      handle: "trustgate",
+      productId: "veritas-full-mcp-dossier",
+      buyerWallet: buyer,
+      amountUsdc: 1.0,
+      jobId,
+    }),
+  });
+  assert.equal(prepRes.status, 200);
+  const prep = await prepRes.json();
+  assert.equal(prep.ok, true);
+  assert.equal(prep.erc8021Attribution.active, true);
+  assert.deepEqual(prep.erc8021Attribution.builderCodes, ["bc_test8021"]);
+  assert.equal(prep.transactions.length, 2);
+  assert.deepEqual(decodeErc8021DataSuffix(prep.transactions[0].data).codes, ["bc_test8021"]);
+  assert.deepEqual(decodeErc8021DataSuffix(prep.transactions[1].data).codes, ["bc_test8021"]);
+
+  // Verify Public Directory resale is still blocked (403) on /api/escrow/prepare
+  const blockedRes = await fetch(`${base}/api/escrow/prepare`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      handle: "trustgate",
+      productId: "veritas-full-mcp-dossier",
+      listingType: "PUBLIC_DIRECTORY_NO_RESALE",
+      amountUsdc: 1.0,
+    }),
+  });
+  assert.equal(blockedRes.status, 403);
+
+  // Verify on-chain JobFunded receipt passes fail-closed check
+  const verifyRes = await fetch(`${base}/api/escrow/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      handle: "trustgate",
+      productId: "veritas-full-mcp-dossier",
+      txHash,
+      expectedJobId: jobId,
+    }),
+  });
+  assert.equal(verifyRes.status, 200);
+  const verified = await verifyRes.json();
+  assert.equal(verified.ok, true);
+  assert.equal(verified.lockedUsdc, 1);
+  assert.equal(verified.contractFeeUsdc, 0.02);
+  assert.equal(verified.buyer, buyer);
+  assert.equal(verified.provider, trustgateProvider.toLowerCase());
+
+  // Fail-closed: wrong expectedJobId must be rejected
+  const wrongJob = await verifyBaseMainnetErc8183JobFunded({
+    txHash,
+    expectedProvider: trustgateProvider,
+    minAmountUsdc: 1.0,
+    expectedJobId: `0x${"22".repeat(32)}`,
+    fetchImpl: mockRpc,
+  });
+  assert.equal(wrongJob.ok, false);
+  assert.equal(wrongJob.error, "ERC8183_JOB_FUNDED_EVENT_NOT_FOUND");
 });

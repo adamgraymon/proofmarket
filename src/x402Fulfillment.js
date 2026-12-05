@@ -12,6 +12,12 @@
  */
 
 import crypto from "node:crypto";
+import {
+  ERC8183_ESCROW_CONTRACT_BASE,
+  ERC8183_JOB_FUNDED_TOPIC,
+  encodeErc20TransferCalldata,
+  getBaseBuilderAttributionMeta,
+} from "./baseOnchainBuilders.js";
 import { activePersistenceBackend, runUpstashCommand } from "./redisStore.js";
 import {
   decryptVaultPayload,
@@ -20,26 +26,13 @@ import {
   isEncryptedVaultEnvelope,
 } from "./securityVault.js";
 
+export { encodeErc20TransferCalldata };
+
 export const BASE_MAINNET_RPC_DEFAULT = "https://mainnet.base.org";
 export const BASE_MAINNET_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 export const BASE_MAINNET_USDC_CHECKSUM = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const ERC20_TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-
-/**
- * Pure ABI encoder for ERC-20 `transfer(address to, uint256 value)` (0xa9059cbb).
- */
-export function encodeErc20TransferCalldata(toAddress, microUnits) {
-  const cleanAddr = String(toAddress || "").trim().toLowerCase().replace(/^0x/, "");
-  if (!/^[0-9a-f]{40}$/.test(cleanAddr)) {
-    throw new Error("INVALID_ERC20_RECIPIENT_ADDRESS");
-  }
-  const amount = BigInt(microUnits);
-  if (amount <= 0n) {
-    throw new Error("INVALID_ERC20_AMOUNT");
-  }
-  return `0xa9059cbb${cleanAddr.padStart(64, "0")}${amount.toString(16).padStart(64, "0")}`;
-}
 
 const REDIS_USED_TX_KEY = "proofmarket:x402:used-txs:v1";
 const REDIS_PASSES_KEY = "proofmarket:x402:passes:v1";
@@ -93,33 +86,50 @@ export function buildStandardX402Challenge({
   payTo = "",
 } = {}) {
   const tiers = buildHybridPricingTiers(unitPriceUsdc);
+  const attribution = getBaseBuilderAttributionMeta();
   const toMicro = (usd) => String(Math.max(1, Math.round(Number(usd) * 1e6)));
-  const mkOption = (t) => ({
-    scheme: "exact",
-    network: "base",
-    chainId: 8453,
-    maxAmountRequired: toMicro(t.priceUsdc),
-    resource: resourceUrl,
-    description: `[${t.tier} · ${t.callsIncluded} call(s) · ${t.validDuration}] ${productTitle}`,
-    mimeType: "application/json",
-    payTo,
-    maxTimeoutSeconds: 120,
-    asset: BASE_MAINNET_USDC_CHECKSUM,
-    extra: {
-      name: "USD Coin",
-      version: "2",
-      tier: t.tier,
-      priceUsdc: t.priceUsdc,
-      callsIncluded: t.callsIncluded,
-      validDuration: t.validDuration,
-      storeHandle,
-      productId,
-    },
-  });
+  const safeCalldata = (micro) => {
+    try {
+      return /^0x[0-9a-fA-F]{40}$/.test(String(payTo || "").trim())
+        ? encodeErc20TransferCalldata(payTo, micro, attribution.builderCodes)
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const mkOption = (t) => {
+    const micro = toMicro(t.priceUsdc);
+    return {
+      scheme: "exact",
+      network: "base",
+      chainId: 8453,
+      maxAmountRequired: micro,
+      resource: resourceUrl,
+      description: `[${t.tier} · ${t.callsIncluded} call(s) · ${t.validDuration}] ${productTitle}`,
+      mimeType: "application/json",
+      payTo,
+      maxTimeoutSeconds: 120,
+      asset: BASE_MAINNET_USDC_CHECKSUM,
+      extra: {
+        name: "USD Coin",
+        version: "2",
+        tier: t.tier,
+        priceUsdc: t.priceUsdc,
+        callsIncluded: t.callsIncluded,
+        validDuration: t.validDuration,
+        storeHandle,
+        productId,
+        erc8021DataSuffix: attribution.dataSuffix,
+        erc8021BuilderCodes: attribution.builderCodes,
+        transferCalldata: safeCalldata(micro),
+      },
+    };
+  };
 
   return {
     x402Version: 1,
     error: "Payment Required (Base Mainnet USDC via x402)",
+    erc8021Attribution: attribution,
     accepts: [mkOption(tiers.singleCall), mkOption(tiers.pack5Gaps), mkOption(tiers.pass24h)],
   };
 }
@@ -274,6 +284,127 @@ export async function verifyBaseMainnetUsdcPayment({
     paidUsdc,
     paidMicroUnits: Number(matchedUnits),
     grantedTier,
+  };
+}
+
+/**
+ * Verifies a real Base Mainnet TrustGateEscrow8183 `JobFunded` event on-chain (fail-closed).
+ * Event signature: JobFunded(bytes32 indexed jobId, address indexed buyer, address indexed provider, uint256 usdcAmount, uint256 feeAmount, uint64 expiresAt)
+ */
+export async function verifyBaseMainnetErc8183JobFunded({
+  txHash,
+  expectedProvider = "",
+  minAmountUsdc = 0.5,
+  expectedJobId = "",
+  escrowContract = ERC8183_ESCROW_CONTRACT_BASE,
+  rpcUrl = process.env.BASE_MAINNET_RPC_URL || BASE_MAINNET_RPC_DEFAULT,
+  minBlockNumber = Number(process.env.X402_MIN_BLOCK_NUMBER || 0),
+  fetchImpl = fetch,
+  timeoutMs = 10000,
+} = {}) {
+  const cleanHash = String(txHash || "").trim().toLowerCase();
+  if (!/^0x[0-9a-f]{64}$/.test(cleanHash)) {
+    return { ok: false, error: "INVALID_TX_HASH_FORMAT", reason: "txHash must be a 0x-prefixed 64-hex Base Mainnet transaction hash." };
+  }
+  const cleanContract = String(escrowContract || "").trim().toLowerCase();
+  const cleanProvider = String(expectedProvider || "").trim().toLowerCase();
+  const cleanJobId = String(expectedJobId || "").trim().toLowerCase();
+  const requiredUnits = BigInt(Math.max(500_000, Math.round(Number(minAmountUsdc || 0.5) * 1e6)));
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let receipt = null;
+  try {
+    const resp = await fetchImpl(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "eth_getTransactionReceipt",
+        params: [cleanHash],
+      }),
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      return { ok: false, error: "BASE_RPC_ERROR", reason: `Base Mainnet RPC returned HTTP ${resp.status}.` };
+    }
+    const json = await resp.json();
+    receipt = json?.result || null;
+  } catch (err) {
+    return { ok: false, error: "BASE_RPC_UNREACHABLE", reason: err?.message || String(err) };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!receipt) {
+    return { ok: false, error: "TX_NOT_FOUND_OR_PENDING", reason: "Transaction receipt not found yet on Base Mainnet (wait 2-4s)." };
+  }
+  if (String(receipt.status || "").toLowerCase() !== "0x1") {
+    return { ok: false, error: "TX_REVERTED_ONCHAIN", reason: "ERC-8183 transaction reverted on Base Mainnet." };
+  }
+
+  const receiptBlockNum = receipt.blockNumber ? Number.parseInt(String(receipt.blockNumber), 16) : Number.NaN;
+  const minBlockFloor = Number(minBlockNumber || 0);
+  if (Number.isFinite(minBlockFloor) && minBlockFloor > 0 && (!Number.isFinite(receiptBlockNum) || receiptBlockNum < minBlockFloor)) {
+    return {
+      ok: false,
+      error: "TX_BLOCK_TOO_OLD",
+      reason: `Transaction block is below minimum accepted Base Mainnet block floor (${minBlockFloor}).`,
+    };
+  }
+
+  for (const log of receipt.logs || []) {
+    const addr = String(log.address || "").toLowerCase();
+    const topics = Array.isArray(log.topics) ? log.topics : [];
+    if (addr !== cleanContract) continue;
+    if (String(topics[0] || "").toLowerCase() !== ERC8183_JOB_FUNDED_TOPIC) continue;
+    if (topics.length < 4) continue;
+    const jobId = String(topics[1] || "").toLowerCase();
+    const buyer = decodeTopicAddress(topics[2]);
+    const provider = decodeTopicAddress(topics[3]);
+    if (cleanJobId && jobId !== cleanJobId) continue;
+    if (cleanProvider && provider !== cleanProvider) continue;
+
+    const rawData = String(log.data || "").toLowerCase().replace(/^0x/, "");
+    if (rawData.length < 192) continue;
+    try {
+      const usdcAmount = BigInt(`0x${rawData.slice(0, 64)}`);
+      const feeAmount = BigInt(`0x${rawData.slice(64, 128)}`);
+      const expiresAtSec = Number(BigInt(`0x${rawData.slice(128, 192)}`));
+      if (usdcAmount < requiredUnits) {
+        return {
+          ok: false,
+          error: "ERC8183_INSUFFICIENT_ESCROW_AMOUNT",
+          reason: `Expected >= ${Number(requiredUnits) / 1e6} USDC locked in TrustGateEscrow8183; observed ${Number(usdcAmount) / 1e6} USDC.`,
+        };
+      }
+      return {
+        ok: true,
+        standard: "ERC-8183",
+        escrowState: "FUNDED_ONCHAIN_AWAITING_DELIVERABLE_AND_VERITAS_VERDICT",
+        txHash: cleanHash,
+        blockNumber: receipt.blockNumber || null,
+        blockNumberDecimal: Number.isFinite(receiptBlockNum) ? receiptBlockNum : null,
+        escrowContract: cleanContract,
+        jobId,
+        buyer,
+        provider,
+        lockedUsdc: round6(Number(usdcAmount) / 1e6),
+        lockedMicroUnits: Number(usdcAmount),
+        contractFeeUsdc: round6(Number(feeAmount) / 1e6),
+        expiresAtUnix: expiresAtSec,
+        expiresAtIso: Number.isFinite(expiresAtSec) ? new Date(expiresAtSec * 1000).toISOString() : null,
+      };
+    } catch {
+      /* ignore malformed event data */
+    }
+  }
+
+  return {
+    ok: false,
+    error: "ERC8183_JOB_FUNDED_EVENT_NOT_FOUND",
+    reason: `No matching JobFunded event found on ${cleanContract} in transaction ${cleanHash}.`,
   };
 }
 

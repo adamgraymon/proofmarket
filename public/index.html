@@ -704,7 +704,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         }
 
         out.innerHTML = `<div class="status-box muted">3/4 Confirm transfer of <b>$${esc(priceUsdc)} USDC</b> (${esc(tier)}) on Base Mainnet in your wallet...</div>`;
-        const dataHex = encodeErc20TransferCalldata(payTo, microUnits);
+        const dataHex = chosen.extra?.transferCalldata || encodeErc20TransferCalldata(payTo, microUnits);
         const txHash = await eth.request({
           method: "eth_sendTransaction",
           params: [{ from, to: BASE_USDC_CONTRACT, value: "0x0", data: dataHex }],
@@ -735,6 +735,99 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         renderFulfillmentResult(out, handle, lastResp || { ok: false, error: "CONFIRMATION_TIMEOUT", txHash });
       } catch (err) {
         out.innerHTML = `<div class="status-box" style="margin-top:8px;"><span class="pill pill-red">WALLET CHECKOUT CANCELLED / ERROR</span> ${esc(err?.message || String(err))}</div>`;
+      }
+    }
+
+    async function payWithErc8183Escrow({ handle, productId, outputElId = "quotePayStatus" }) {
+      const out = document.getElementById(outputElId);
+      if (!out) return;
+      const eth = window.ethereum;
+      if (!eth) {
+        out.innerHTML = `<div class="status-box" style="margin-top:8px;border-color:rgba(245,158,11,0.6);">
+          <span class="pill pill-amber">NO BROWSER WALLET DETECTED</span> Install <b>Coinbase Wallet</b>, <b>MetaMask</b>, or <b>Rabby</b> to execute 2-step Base Mainnet ERC-8183 Escrow, or call <code>POST /api/escrow/prepare</code> from your AI agent.
+        </div>`;
+        return;
+      }
+      try {
+        out.innerHTML = `<div class="status-box muted">1/5 Connecting wallet for Base Mainnet ERC-8183 Escrow...</div>`;
+        const accounts = await eth.request({ method: "eth_requestAccounts" });
+        const from = accounts?.[0];
+        if (!from) throw new Error("No wallet account connected.");
+
+        const currentChain = String(await eth.request({ method: "eth_chainId" }) || "").toLowerCase();
+        if (currentChain !== BASE_CHAIN_ID_HEX) {
+          out.innerHTML = `<div class="status-box muted">2/5 Switching wallet network to <b>Base Mainnet (Chain ID 8453)</b>...</div>`;
+          try {
+            await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE_CHAIN_ID_HEX }] });
+          } catch (switchErr) {
+            if (switchErr?.code === 4902) {
+              await eth.request({
+                method: "wallet_addEthereumChain",
+                params: [
+                  {
+                    chainId: BASE_CHAIN_ID_HEX,
+                    chainName: "Base Mainnet",
+                    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+                    rpcUrls: ["https://mainnet.base.org"],
+                    blockExplorerUrls: ["https://basescan.org"],
+                  },
+                ],
+              });
+            } else {
+              throw switchErr;
+            }
+          }
+        }
+
+        const prepResp = await fetch("/api/escrow/prepare", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ handle, productId, buyerWallet: from }),
+        });
+        const plan = await prepResp.json();
+        if (!prepResp.ok || !plan.ok) {
+          out.innerHTML = `<div class="status-box"><span class="pill pill-red">ERC-8183 PREPARE ERROR</span> ${esc(plan.reason || plan.error)}</div>`;
+          return;
+        }
+        const [tx1, tx2] = plan.transactions || [];
+        out.innerHTML = `<div class="status-box muted">3/5 Confirm <b>Step 1/2: USDC Approve ($${esc(plan.amountUsdc)} USDC)</b> to TrustGateEscrow8183...</div>`;
+        const approveTxHash = await eth.request({
+          method: "eth_sendTransaction",
+          params: [{ from, to: tx1.to, value: "0x0", data: tx1.data }],
+        });
+
+        out.innerHTML = `<div class="status-box muted">Waiting for USDC Approve confirmation on Base (~2–4s)... <a href="https://basescan.org/tx/${esc(approveTxHash)}" target="_blank" rel="noopener" class="mono">${esc(approveTxHash.slice(0, 18))}...</a></div>`;
+        for (let i = 0; i < 12; i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const rcpt = await eth.request({ method: "eth_getTransactionReceipt", params: [approveTxHash] }).catch(() => null);
+          if (rcpt && String(rcpt.status || "").toLowerCase() === "0x1") break;
+        }
+
+        out.innerHTML = `<div class="status-box muted">4/5 Confirm <b>Step 2/2: Lock $${esc(plan.amountUsdc)} USDC in ERC-8183 Escrow</b> (Job <code>${esc(plan.jobId.slice(0, 14))}...</code>)...</div>`;
+        const fundTxHash = await eth.request({
+          method: "eth_sendTransaction",
+          params: [{ from, to: tx2.to, value: "0x0", data: tx2.data }],
+        });
+
+        out.innerHTML = `<div class="status-box muted">5/5 Verifying Base Mainnet <code>JobFunded</code> event... <a href="https://basescan.org/tx/${esc(fundTxHash)}" target="_blank" rel="noopener" class="mono">${esc(fundTxHash.slice(0, 18))}...</a></div>`;
+        let verified = null;
+        for (let attempt = 1; attempt <= 10; attempt++) {
+          await new Promise((r) => setTimeout(r, attempt === 1 ? 2500 : 2200));
+          const vResp = await fetch("/api/escrow/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ handle, productId, txHash: fundTxHash, expectedJobId: plan.jobId }),
+          });
+          verified = await vResp.json();
+          if (vResp.ok && verified.ok) break;
+          if (verified?.error !== "TX_NOT_FOUND_OR_PENDING") break;
+        }
+        out.innerHTML = `<div class="status-box" style="margin-top:8px;border:1px solid ${verified?.ok ? "#10b981" : "#f59e0b"};">
+          <b>${verified?.ok ? "🛡️ ERC-8183 Escrow Funded & Verified On-Chain" : "⚠️ ERC-8183 Escrow Verification Pending"}</b>
+          <div class="codebox mono" style="margin-top:6px;max-height:300px;overflow:auto;">${esc(JSON.stringify(verified || { fundTxHash, jobId: plan.jobId }, null, 2))}</div>
+        </div>`;
+      } catch (err) {
+        out.innerHTML = `<div class="status-box" style="margin-top:8px;"><span class="pill pill-red">ERC-8183 ESCROW CANCELLED / ERROR</span> ${esc(err?.message || String(err))}</div>`;
       }
     }
 
@@ -870,14 +963,22 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       const payTo = data?.pricingBreakdown?.creatorPayoutWallet || "";
       const singleMicro = data?.accepts?.[0]?.maxAmountRequired || "";
       const eip681 = payTo && singleMicro ? `ethereum:${BASE_USDC_CONTRACT}@8453/transfer?address=${payTo}&uint256=${singleMicro}` : "";
+      const escrowEligible = Boolean(data?.escrowOption?.eligible);
+      const builderBadge = data?.erc8021Attribution?.active
+        ? `<span class="pill pill-green" style="font-size:0.75rem;">Base ERC-8021: ${esc(data.erc8021Attribution.builderCodes.join(","))}</span>`
+        : "";
       const payBar =
         data.ok && tiers && payTo
           ? `<div style="margin-bottom:12px;padding:12px;border-radius:10px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.06);">
-              <div style="margin-bottom:8px;"><b>💳 Instant 1-Click Base Mainnet USDC Checkout (${esc(data.productTitle || productId)})</b></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+                <b>💳 Instant 1-Click Base Mainnet USDC Checkout (${esc(data.productTitle || productId)})</b>
+                ${builderBadge}
+              </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
                 <button class="btn btn-primary" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'SINGLE_CALL',outputElId:'quotePayStatus'})">💳 Pay $${esc(tiers.singleCall.priceUsdc)} USDC (1 Call)</button>
                 ${tiers.pack5Gaps ? `<button class="btn" style="border-color:#38bdf8;color:#7dd3fc;font-weight:700;" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'PASS_PACK_5',outputElId:'quotePayStatus'})">🔑 Pay $${esc(tiers.pack5Gaps.priceUsdc)} (5-Call Key · 24h)</button>` : ""}
                 ${tiers.pass24h ? `<button class="btn" style="border-color:#f59e0b;color:#fcd34d;font-weight:700;" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'PASS_24H',outputElId:'quotePayStatus'})">⚡ Pay $${esc(tiers.pass24h.priceUsdc)} (25-Call Key · 24h)</button>` : ""}
+                ${escrowEligible ? `<button class="btn" style="border-color:#a855f7;color:#d8b4fe;font-weight:700;" onclick="payWithErc8183Escrow({handle:'${esc(handle)}',productId:'${esc(productId)}',outputElId:'quotePayStatus'})">🛡️ Lock via ERC-8183 Escrow ($${esc(tiers.singleCall.priceUsdc)} USDC)</button>` : ""}
                 ${eip681 ? `<a class="btn" href="${esc(eip681)}">📱 Mobile Wallet</a>` : ""}
                 <button class="btn" onclick="copyText('${esc(payTo)}', this)">Copy Base Wallet</button>
               </div>

@@ -31,6 +31,12 @@ import {
   runMandatoryVeritasProductAudit,
   verifyVeritasNotaryActaOffline,
 } from "./veritasGate.js";
+import {
+  ERC8183_ESCROW_CONTRACT_BASE,
+  ERC8183_MIN_ORDER_USDC,
+  buildErc8183EscrowOrderPlan,
+  getBaseBuilderAttributionMeta,
+} from "./baseOnchainBuilders.js";
 import { buildHybridPricingTiers, buildStandardX402Challenge } from "./x402Fulfillment.js";
 
 export const PROOFMARKET_SELLER_TERMS_VERSION = "PROOFMARKET-SELLER-V1";
@@ -773,12 +779,26 @@ export class ProofMarketStoreEngine {
       payTo: store.payoutWalletUsdc,
     });
 
+    const attribution = getBaseBuilderAttributionMeta();
+    const escrowEligible = totalUsdc >= ERC8183_MIN_ORDER_USDC;
+    const escrowPreview = escrowEligible
+      ? buildErc8183EscrowOrderPlan({
+          handle: store.handle,
+          productId: product.id,
+          productTitle: product.title,
+          provider: store.payoutWalletUsdc,
+          amountUsdc: totalUsdc,
+          builderCodes: attribution.builderCodes,
+        })
+      : null;
+
     return {
       ok: true,
       status: 402,
       x402Version: standardX402.x402Version,
       accepts: standardX402.accepts,
-      protocol: "x402-v1+ERC-8183",
+      erc8021Attribution: attribution,
+      protocol: "x402-v1+ERC-8183+ERC-8021",
       network: "Base Mainnet",
       chainId: 8453,
       usdcContract: BASE_MAINNET_USDC_CONTRACT,
@@ -804,9 +824,16 @@ export class ProofMarketStoreEngine {
           "Send Base Mainnet USDC (1x single gap, 3x 5-Gap Key, or 6x 25-Gap 24h Key) to payTo/creatorPayoutWallet, then resubmit with paymentTxHash / X-PAYMENT header (or reuse your pm_pass_* via accessPassKey) for instant unlocked real-time delivery.",
       },
       escrowOption: {
-        recommendedAboveUsdc: 5,
+        eligible: escrowEligible,
+        minOrderUsdc: ERC8183_MIN_ORDER_USDC,
+        recommendedAboveUsdc: 0.5,
+        prepareEndpoint: "/api/escrow/prepare",
+        verifyEndpoint: "/api/escrow/verify",
         veritasEscrowEndpoint: `${this.veritasBaseUrl}/mcp`,
-        veritasEscrowContractBaseMainnet: "0xd4f77bf843b3c359b233aca46d7ff6604cbd0a5e",
+        veritasEscrowContractBaseMainnet: ERC8183_ESCROW_CONTRACT_BASE,
+        ...(escrowPreview?.ok ? { previewOrderPlan: escrowPreview } : {
+          note: `Micropayments below $${ERC8183_MIN_ORDER_USDC.toFixed(2)} USDC settle instantaneously via Base Mainnet x402 USDC. Orders >= $${ERC8183_MIN_ORDER_USDC.toFixed(2)} USDC can lock funds non-custodially in TrustGateEscrow8183.`,
+        }),
       },
       postPurchaseProof: {
         notarizeVia: `${this.veritasBaseUrl}/a2a`,

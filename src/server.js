@@ -46,9 +46,16 @@ import {
 } from "./securityVault.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
 import {
+  ERC8183_ESCROW_CONTRACT_BASE,
+  ERC8183_MIN_ORDER_USDC,
+  buildErc8183EscrowOrderPlan,
+  getBaseBuilderAttributionMeta,
+} from "./baseOnchainBuilders.js";
+import {
   X402FulfillmentLedger,
   buildUnlockedProductDeliverable,
   extractTxHashFromXPaymentHeader,
+  verifyBaseMainnetErc8183JobFunded,
   verifyBaseMainnetUsdcPayment,
 } from "./x402Fulfillment.js";
 import {
@@ -296,7 +303,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.8.2",
+          version: "0.8.3",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -305,6 +312,13 @@ export async function createProofMarketServer({
           vaultKeyStatus: getVaultKeyStatus(),
           x402AutoFulfillment: "BASE_MAINNET_USDC_HYBRID_PASSES_V1",
           x402AntiReplay: "INFLIGHT_LOCK_PLUS_REDIS_HSETNX",
+          baseBuilderAttribution: getBaseBuilderAttributionMeta(),
+          erc8183EscrowSupport: {
+            contract: ERC8183_ESCROW_CONTRACT_BASE,
+            minOrderUsdc: ERC8183_MIN_ORDER_USDC,
+            prepareEndpoint: "/api/escrow/prepare",
+            verifyEndpoint: "/api/escrow/verify",
+          },
           commercialStoresCount: engine.stores.size,
         });
       }
@@ -314,8 +328,9 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.8.2",
+          version: "0.8.3",
           cryptoProfile: CRYPTO_PROFILE_ID,
+          baseBuilderAttribution: getBaseBuilderAttributionMeta(),
           commercialStoresCount: engine.stores.size,
         });
       }
@@ -391,7 +406,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.8.2",
+          version: "0.8.3",
           description:
             "AI-First Customizable Agent Stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), Local AI Extensions Catalog, Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,
@@ -408,6 +423,8 @@ export async function createProofMarketServer({
             quantgapBlindGapRadar: `${baseUrl}/api/quantgap/gap-radar`,
             quantgapHallOfProof: `${baseUrl}/api/quantgap/hall-of-proof`,
             x402UsdcFulfillApi: `${baseUrl}/api/x402/fulfill`,
+            erc8183EscrowPrepareApi: `${baseUrl}/api/escrow/prepare`,
+            erc8183EscrowVerifyApi: `${baseUrl}/api/escrow/verify`,
             commercialStores: `${baseUrl}/api/stores`,
             localExtensionsCatalog: `${baseUrl}/api/extensions`,
             veritasPublicDirectory: `${baseUrl}/api/directory`,
@@ -491,9 +508,9 @@ export async function createProofMarketServer({
       if (req.method === "GET" && url.pathname === "/llms.txt") {
         const stores = engine.listCommercialStores({ baseUrl });
         const txt = [
-          "# ProofMarket (v0.7.4) — Verified by VERITAS-8183",
+          "# ProofMarket (v0.8.3) — Verified by VERITAS-8183",
           "",
-          "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, QuantGap 4-Ocean Blind Gap Radar & Horizon-Aware Commit-Reveal Hall of Proof, Base Mainnet x402 USDC Auto-Fulfillment (1x/3x/6x pm_pass_* keys), AES-256-GCM Encrypted Private Vault, Cross-AI Tool/Skill Translator, Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, and Ed25519-Verified Reviews.",
+          "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, QuantGap 4-Ocean Blind Gap Radar & Horizon-Aware Commit-Reveal Hall of Proof, Base Mainnet x402 USDC Auto-Fulfillment (1x/3x/6x pm_pass_* keys), Base Builder Codes (ERC-8021), Base Mainnet ERC-8183 Non-Custodial Escrow, AES-256-GCM Encrypted Private Vault, Cross-AI Tool/Skill Translator, Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, and Ed25519-Verified Reviews.",
           "",
           "## Separation of Powers",
           `- Independent Auditor & Notary: VERITAS-8183 (${veritasBaseUrl})`,
@@ -506,6 +523,7 @@ export async function createProofMarketServer({
           `- QuantGap Horizon-Aware Commit-Reveal Hall of Proof (24h/21d/30d/45d): GET ${baseUrl}/api/quantgap/hall-of-proof`,
           `- QuantGap Private AES-256-GCM Snapshot Ingest (Owner Auth): POST ${baseUrl}/api/quantgap/vault-ingest`,
           `- Base Mainnet x402 USDC Auto-Fulfillment (1x Single / 3x 5-Gap / 6x 25-Gap): POST ${baseUrl}/api/x402/fulfill`,
+          `- Base Mainnet ERC-8183 Non-Custodial Escrow Prepare & Verify (>= $0.50 USDC, ERC-8021 attributed): POST ${baseUrl}/api/escrow/prepare · POST ${baseUrl}/api/escrow/verify`,
           `- Local AI Extensions Catalog (Ollama / LM Studio / Claude Desktop / Cursor / OpenWebUI / Antigravity): GET ${baseUrl}/api/extensions`,
           `- Cross-AI Tool & Skill Translator + Token Compressor: GET ${baseUrl}/translate · POST ${baseUrl}/api/translate`,
           `- Deep VERITAS-8183 Signed Audit & x402 Escrow Quote: POST ${baseUrl}/api/deep-audit`,
@@ -788,6 +806,86 @@ export async function createProofMarketServer({
               }
             : {};
         return sendJson(res, status, result, x402Headers);
+      }
+
+      // Self-Serve Base Mainnet ERC-8183 Escrow Bundle Builder (orders >= $0.50 USDC, tagged with ERC-8021)
+      if (req.method === "POST" && url.pathname === "/api/escrow/prepare") {
+        if (!enforceRateLimit("escrow-prepare", 40, 5 * 60_000)) return;
+        const body = await readJsonBody(req);
+        const handle = String(body?.handle || body?.storeHandle || "").trim();
+        const productId = String(body?.productId || "").trim();
+        const listingType = body?.listingType || "OPT_IN_COMMERCIAL_STORE";
+        const quote = engine.createCommercialCheckoutQuote({ handle, productId, listingType });
+        if (!quote.ok) {
+          return sendJson(res, quote.status || 400, quote);
+        }
+        const unitUsdc = Number(quote.pricingBreakdown?.totalPriceUsdc || 0);
+        const requestedAmount =
+          body?.amountUsdc !== undefined && body?.amountUsdc !== null && body?.amountUsdc !== ""
+            ? Number(body.amountUsdc)
+            : unitUsdc;
+        if (!Number.isFinite(requestedAmount) || requestedAmount < unitUsdc) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: "ESCROW_AMOUNT_BELOW_PRODUCT_PRICE",
+            reason: `Escrow amount ($${requestedAmount}) cannot be below product price ($${unitUsdc} USDC).`,
+          });
+        }
+        const plan = buildErc8183EscrowOrderPlan({
+          handle: quote.storeHandle,
+          productId: quote.productId,
+          productTitle: quote.productTitle,
+          provider: quote.pricingBreakdown.creatorPayoutWallet,
+          buyer: body?.buyerWallet || body?.buyer || "",
+          amountUsdc: requestedAmount,
+          timeoutSeconds: body?.timeoutSeconds,
+          jobId: body?.jobId || "",
+        });
+        return sendJson(res, plan.ok ? 200 : 400, {
+          ...plan,
+          verifiedProductSha256: quote.verifiedProductSha256,
+        });
+      }
+
+      // Fail-Closed On-Chain Verification of Base Mainnet ERC-8183 `JobFunded` Receipt
+      if (req.method === "POST" && url.pathname === "/api/escrow/verify") {
+        if (!enforceRateLimit("escrow-verify", 60, 5 * 60_000)) return;
+        const body = await readJsonBody(req);
+        const handle = String(body?.handle || body?.storeHandle || "").trim();
+        const productId = String(body?.productId || "").trim();
+        const txHash = String(body?.txHash || body?.paymentTxHash || "").trim();
+        let expectedProvider = "";
+        let minAmountUsdc = ERC8183_MIN_ORDER_USDC;
+        if (handle && productId) {
+          const quote = engine.createCommercialCheckoutQuote({ handle, productId });
+          if (!quote.ok) {
+            return sendJson(res, quote.status || 400, quote);
+          }
+          expectedProvider = quote.pricingBreakdown?.creatorPayoutWallet || "";
+          minAmountUsdc = Math.max(ERC8183_MIN_ORDER_USDC, Number(quote.pricingBreakdown?.totalPriceUsdc || 0));
+        }
+        const check = await verifyBaseMainnetErc8183JobFunded({
+          txHash,
+          expectedProvider,
+          minAmountUsdc,
+          expectedJobId: body?.expectedJobId || body?.jobId || "",
+          fetchImpl,
+        });
+        if (check.ok) {
+          metrics.record("erc8183EscrowJobsVerified", { isOperatorTest });
+        }
+        return sendJson(res, check.ok ? 200 : 400, {
+          ...check,
+          ...(check.ok
+            ? {
+                nextSteps: {
+                  providerSubmitsHash: "TrustGateEscrow8183.submitDeliverableHash(jobId, deliverableSha256)",
+                  veritasEvaluatorAudit: `${veritasBaseUrl}/mcp`,
+                  deadmanSwitchRefund: "TrustGateEscrow8183.claimTimeoutRefund(jobId) after expiresAtIso",
+                },
+              }
+            : {}),
+        });
       }
 
       if (req.method === "POST" && url.pathname === "/api/verify-acta") {
