@@ -14,6 +14,7 @@ import {
   buildStandardX402Challenge,
   computeHyperliquidSmartFlowOi,
   computePermissionlessOnChainPerpGaps,
+  encodeErc20TransferCalldata,
   extractTxHashFromXPaymentHeader,
   verifyBaseMainnetUsdcPayment,
 } from "../src/x402Fulfillment.js";
@@ -375,9 +376,9 @@ test("QuantGap Private Vault Ingest (/api/quantgap/vault-ingest): enforces 401/4
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
 
-  // /healthz reports v0.8.1 hardening & x402 standard telemetry
+  // /healthz reports v0.8.2 hardening & x402 standard telemetry
   const health = await fetch(`${base}/healthz`).then((r) => r.json());
-  assert.equal(health.version, "0.8.1");
+  assert.equal(health.version, "0.8.2");
   assert.equal(health.x402AntiReplay, "INFLIGHT_LOCK_PLUS_REDIS_HSETNX");
   assert.equal(typeof health.vaultKeyStatus?.dedicatedKeyConfigured, "boolean");
 
@@ -559,6 +560,14 @@ test("Standard x402 v1 challenge (accepts[]), X-PAYMENT parser & 100% Permission
   assert.equal(ch.accepts[0].scheme, "exact");
   assert.equal(ch.accepts[0].network, "base");
   assert.equal(ch.accepts[0].asset, BASE_MAINNET_USDC_CHECKSUM);
+
+  // Verify exact ERC-20 transfer(address,uint256) ABI calldata for $0.05 USDC (50000 = 0xc350)
+  const calldata = encodeErc20TransferCalldata("0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4", "50000");
+  assert.equal(calldata.length, 138);
+  assert.equal(
+    calldata,
+    "0xa9059cbb000000000000000000000000861ac49f8299c45cca6bd9f0254080fd82061ac4000000000000000000000000000000000000000000000000000000000000c350"
+  );
 
   const sampleTx = `0x${"ab".repeat(32)}`;
   assert.equal(extractTxHashFromXPaymentHeader(sampleTx), sampleTx);

@@ -530,25 +530,211 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
               </div>`
             )
             .join("")}
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
-            <button class="btn btn-primary" onclick="requestQuote('quantgap','${esc(defaultUnlockProd)}')">🔓 Unlock ${esc(d.liveGapId)} ($0.05 1-Gap · $0.15 5-Gap Key · $0.30 25-Gap Key)</button>
-            <button class="btn" onclick="loadQuantGapBlindRadar('${esc(oc)}')">🔄 Scan Next 30s Gap</button>
-          </div>
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-            <select id="gapUnlockProduct" class="input" style="max-width:240px;">
-              <option value="quantgap-physical-macro-snapshot" ${defaultUnlockProd === "quantgap-physical-macro-snapshot" ? "selected" : ""}>All 4 Great Oceans Master</option>
-              <option value="quantgap-ocean-crypto" ${defaultUnlockProd === "quantgap-ocean-crypto" ? "selected" : ""}>🌊 Ocean 1 · Crypto</option>
-              <option value="quantgap-ocean-energy" ${defaultUnlockProd === "quantgap-ocean-energy" ? "selected" : ""}>🛢️ Ocean 2 · Energy</option>
-              <option value="quantgap-ocean-insiders" ${defaultUnlockProd === "quantgap-ocean-insiders" ? "selected" : ""}>🏛️ Ocean 3 · Insiders</option>
-              <option value="quantgap-ocean-macro" ${defaultUnlockProd === "quantgap-ocean-macro" ? "selected" : ""}>💵 Ocean 4 · Macro</option>
-            </select>
-            <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:220px;" placeholder="Paste Base Mainnet USDC txHash (0x...) or unique pm_pass_* key..." />
-            <button class="btn btn-primary" onclick="redeemQuantGapKeyOrTx()">Unlock Live Gap Now</button>
+          <div style="margin-top:12px;padding:12px;border-radius:10px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.06);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <strong>💳 1-Click Crypto Checkout (Base Mainnet USDC · MetaMask / Coinbase / Rabby)</strong>
+              <span class="muted" style="font-size:0.78rem;">Auto-switches to Base &amp; unlocks in ~3s — no copy/pasting txHash</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+              <select id="gapUnlockProduct" class="input" style="max-width:250px;">
+                <option value="quantgap-physical-macro-snapshot" ${defaultUnlockProd === "quantgap-physical-macro-snapshot" ? "selected" : ""}>All 4 Great Oceans Master</option>
+                <option value="quantgap-ocean-crypto" ${defaultUnlockProd === "quantgap-ocean-crypto" ? "selected" : ""}>🌊 Ocean 1 · Crypto</option>
+                <option value="quantgap-ocean-energy" ${defaultUnlockProd === "quantgap-ocean-energy" ? "selected" : ""}>🛢️ Ocean 2 · Energy</option>
+                <option value="quantgap-ocean-insiders" ${defaultUnlockProd === "quantgap-ocean-insiders" ? "selected" : ""}>🏛️ Ocean 3 · Insiders</option>
+                <option value="quantgap-ocean-macro" ${defaultUnlockProd === "quantgap-ocean-macro" ? "selected" : ""}>💵 Ocean 4 · Macro</option>
+              </select>
+              <button class="btn btn-primary" onclick="payQuantGapSelectedWithWallet('SINGLE_CALL')">💳 Pay $0.05 (1 Gap)</button>
+              <button class="btn" style="border-color:#38bdf8;color:#7dd3fc;font-weight:700;" onclick="payQuantGapSelectedWithWallet('PASS_PACK_5')">🔑 Pay $0.15 (5-Gap Key · 24h)</button>
+              <button class="btn" style="border-color:#f59e0b;color:#fcd34d;font-weight:700;" onclick="payQuantGapSelectedWithWallet('PASS_24H')">⚡ Pay $0.30 (25-Gap Key · 24h)</button>
+              <button class="btn" onclick="loadQuantGapBlindRadar('${esc(oc)}')">🔄 Next 30s Gap</button>
+            </div>
+            ${renderSavedPassShortcut("quantgap", "gapUnlockOutput")}
+            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:220px;" placeholder="Or paste manual Base USDC txHash (0x...) / unique pm_pass_* key..." />
+              <button class="btn" onclick="redeemQuantGapKeyOrTx()">Verify Manual txHash / Key</button>
+              <button class="btn" onclick="requestQuote('quantgap', document.getElementById('gapUnlockProduct')?.value || '${esc(defaultUnlockProd)}')">📱 Mobile / x402 Quote</button>
+            </div>
           </div>
           <div id="gapUnlockOutput"></div>
         </div>`;
       } catch (err) {
         box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
+      }
+    }
+
+    const BASE_CHAIN_ID_HEX = "0x2105";
+    const BASE_USDC_CONTRACT = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+
+    function encodeErc20TransferCalldata(toAddress, microUnits) {
+      const cleanAddr = String(toAddress || "").trim().toLowerCase().replace(/^0x/, "");
+      if (!/^[0-9a-f]{40}$/.test(cleanAddr)) throw new Error("Invalid recipient EVM address.");
+      const amtHex = BigInt(microUnits).toString(16).padStart(64, "0");
+      return "0xa9059cbb" + cleanAddr.padStart(64, "0") + amtHex;
+    }
+
+    function getSavedPassKey(handle) {
+      try {
+        return localStorage.getItem(`proofmarket_pass_${String(handle || "").toLowerCase()}`) || "";
+      } catch {
+        return "";
+      }
+    }
+
+    function savePassKey(handle, key) {
+      try {
+        if (key && key.startsWith("pm_pass_")) {
+          localStorage.setItem(`proofmarket_pass_${String(handle || "").toLowerCase()}`, key);
+        }
+      } catch {
+        /* ignore storage quota errors */
+      }
+    }
+
+    function renderSavedPassShortcut(handle, outputElId) {
+      const saved = getSavedPassKey(handle);
+      if (!saved) return "";
+      return `<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <span class="pill pill-green">🔑 Active Key Saved: ${esc(saved.slice(0, 18))}...</span>
+        <button class="btn btn-primary" style="font-size:0.8rem;" onclick="redeemSavedPassNow('${esc(handle)}','${esc(outputElId)}')">🔓 Unlock Instantly With My Saved Key (0 Gas)</button>
+        <button class="btn" style="font-size:0.78rem;" onclick="copyText('${esc(saved)}', this)">Copy Key</button>
+      </div>`;
+    }
+
+    async function redeemSavedPassNow(handle, outputElId) {
+      const saved = getSavedPassKey(handle);
+      const prodId = document.getElementById("gapUnlockProduct")?.value || "quantgap-physical-macro-snapshot";
+      if (!saved) return;
+      const out = document.getElementById(outputElId);
+      if (out) out.innerHTML = `<div class="status-box muted">Unlocking live snapshot with your saved pm_pass_* key...</div>`;
+      const resp = await fetch("/api/x402/fulfill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ handle, productId: prodId, accessPassKey: saved }),
+      });
+      const data = await resp.json();
+      renderFulfillmentResult(out, handle, data);
+    }
+
+    function payQuantGapSelectedWithWallet(tier) {
+      const prodId = document.getElementById("gapUnlockProduct")?.value || "quantgap-physical-macro-snapshot";
+      return payWithCryptoWallet({ handle: "quantgap", productId: prodId, tier, outputElId: "gapUnlockOutput" });
+    }
+
+    function renderFulfillmentResult(out, handle, data) {
+      if (!out) return;
+      if (data?.issuedAccessPass?.accessPassKey) {
+        savePassKey(handle, data.issuedAccessPass.accessPassKey);
+      }
+      const passBanner = data?.issuedAccessPass?.accessPassKey
+        ? `<div class="status-box" style="margin-top:8px;border:1px solid #10b981;background:rgba(16,185,129,0.12);">
+            <b>🎉 Unique Access Key Issued (${esc(data.issuedAccessPass.tier)} · ${esc(data.issuedAccessPass.remainingCalls)}/${esc(data.issuedAccessPass.maxCalls)} unlocks left · expires ${esc(data.issuedAccessPass.expiresAt)}):</b>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+              <code class="mono" style="font-size:0.9rem;">${esc(data.issuedAccessPass.accessPassKey)}</code>
+              <button class="btn btn-primary" onclick="copyText('${esc(data.issuedAccessPass.accessPassKey)}', this)">Copy Key</button>
+            </div>
+          </div>`
+        : "";
+      out.innerHTML = `${passBanner}<div class="codebox mono" style="margin-top:8px;max-height:360px;overflow:auto;">${esc(JSON.stringify(data, null, 2))}</div>`;
+    }
+
+    async function payWithCryptoWallet({ handle, productId, tier = "SINGLE_CALL", outputElId = "quoteBox" }) {
+      const out = document.getElementById(outputElId);
+      if (!out) return;
+      out.innerHTML = `<div class="status-box muted">Fetching Base Mainnet x402 checkout quote for <b>${esc(productId)}</b> (${esc(tier)})...</div>`;
+      try {
+        const quoteResp = await fetch("/api/checkout/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ handle, productId }),
+        });
+        const quote = await quoteResp.json();
+        if (!quote.ok || !Array.isArray(quote.accepts)) {
+          out.innerHTML = `<div class="status-box"><span class="pill pill-red">CHECKOUT ERROR</span> ${esc(quote.reason || quote.error || "Unable to fetch quote.")}</div>`;
+          return;
+        }
+        const chosen = quote.accepts.find((a) => a.extra?.tier === tier) || quote.accepts[0];
+        const payTo = chosen.payTo;
+        const microUnits = chosen.maxAmountRequired;
+        const priceUsdc = chosen.extra?.priceUsdc ?? (Number(microUnits) / 1e6);
+        const eip681Uri = `ethereum:${BASE_USDC_CONTRACT}@8453/transfer?address=${payTo}&uint256=${microUnits}`;
+
+        const eth = window.ethereum;
+        if (!eth) {
+          out.innerHTML = `<div class="status-box" style="margin-top:8px;border-color:rgba(245,158,11,0.6);">
+            <div style="margin-bottom:8px;"><span class="pill pill-amber">NO BROWSER WALLET DETECTED</span> Install <b>Coinbase Wallet</b>, <b>MetaMask</b> or <b>Rabby</b>, or pay from your phone:</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <a class="btn btn-primary" href="${esc(eip681Uri)}">📱 Open Mobile Wallet ($${esc(priceUsdc)} Base USDC)</a>
+              <button class="btn" onclick="copyText('${esc(payTo)}', this)">Copy Base Address</button>
+              <a class="btn" href="https://www.coinbase.com/wallet" target="_blank" rel="noopener">Get Coinbase Wallet</a>
+              <a class="btn" href="https://metamask.io/download/" target="_blank" rel="noopener">Get MetaMask</a>
+            </div>
+            <div class="muted mono" style="font-size:0.8rem;">Send exactly <b>${esc(priceUsdc)} USDC</b> on <b>Base Mainnet (Chain 8453)</b> to <code>${esc(payTo)}</code>, then paste your txHash above.</div>
+          </div>`;
+          return;
+        }
+
+        out.innerHTML = `<div class="status-box muted">1/4 Connecting wallet (approve popup in MetaMask / Coinbase Wallet / Rabby)...</div>`;
+        const accounts = await eth.request({ method: "eth_requestAccounts" });
+        const from = accounts?.[0];
+        if (!from) throw new Error("No wallet account connected.");
+
+        const currentChain = String(await eth.request({ method: "eth_chainId" }) || "").toLowerCase();
+        if (currentChain !== BASE_CHAIN_ID_HEX) {
+          out.innerHTML = `<div class="status-box muted">2/4 Switching wallet network to <b>Base Mainnet (Chain ID 8453)</b>...</div>`;
+          try {
+            await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE_CHAIN_ID_HEX }] });
+          } catch (switchErr) {
+            if (switchErr?.code === 4902) {
+              await eth.request({
+                method: "wallet_addEthereumChain",
+                params: [
+                  {
+                    chainId: BASE_CHAIN_ID_HEX,
+                    chainName: "Base Mainnet",
+                    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+                    rpcUrls: ["https://mainnet.base.org"],
+                    blockExplorerUrls: ["https://basescan.org"],
+                  },
+                ],
+              });
+            } else {
+              throw switchErr;
+            }
+          }
+        }
+
+        out.innerHTML = `<div class="status-box muted">3/4 Confirm transfer of <b>$${esc(priceUsdc)} USDC</b> (${esc(tier)}) on Base Mainnet in your wallet...</div>`;
+        const dataHex = encodeErc20TransferCalldata(payTo, microUnits);
+        const txHash = await eth.request({
+          method: "eth_sendTransaction",
+          params: [{ from, to: BASE_USDC_CONTRACT, value: "0x0", data: dataHex }],
+        });
+
+        out.innerHTML = `<div class="status-box muted">4/4 Payment sent! Waiting for Base Mainnet confirmation (~2–4s)... <a href="https://basescan.org/tx/${esc(txHash)}" target="_blank" rel="noopener" class="mono">${esc(txHash.slice(0, 18))}...</a></div>`;
+        const inputEl = document.getElementById("gapUnlockInput");
+        if (inputEl) inputEl.value = txHash;
+
+        // Poll /api/x402/fulfill until Base confirms the receipt (up to ~25s)
+        let lastResp = null;
+        for (let attempt = 1; attempt <= 10; attempt++) {
+          await new Promise((r) => setTimeout(r, attempt === 1 ? 2500 : 2200));
+          const fResp = await fetch("/api/x402/fulfill", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ handle, productId, paymentTxHash: txHash }),
+          });
+          lastResp = await fResp.json();
+          if (fResp.ok && lastResp.ok) {
+            renderFulfillmentResult(out, handle, lastResp);
+            return;
+          }
+          if (lastResp?.error !== "TX_NOT_FOUND_OR_PENDING") {
+            break;
+          }
+        }
+        renderFulfillmentResult(out, handle, lastResp || { ok: false, error: "CONFIRMATION_TIMEOUT", txHash });
+      } catch (err) {
+        out.innerHTML = `<div class="status-box" style="margin-top:8px;"><span class="pill pill-red">WALLET CHECKOUT CANCELLED / ERROR</span> ${esc(err?.message || String(err))}</div>`;
       }
     }
 
@@ -570,7 +756,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           body: JSON.stringify(payload),
         });
         const data = await resp.json();
-        out.innerHTML = `<div class="codebox mono" style="margin-top:8px;max-height:320px;overflow:auto;">${esc(JSON.stringify(data, null, 2))}</div>`;
+        renderFulfillmentResult(out, "quantgap", data);
       } catch (err) {
         out.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
       }
@@ -680,10 +866,33 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         body: JSON.stringify({ handle, productId }),
       });
       const data = await resp.json();
+      const tiers = data?.hybridPaymentTiers || null;
+      const payTo = data?.pricingBreakdown?.creatorPayoutWallet || "";
+      const singleMicro = data?.accepts?.[0]?.maxAmountRequired || "";
+      const eip681 = payTo && singleMicro ? `ethereum:${BASE_USDC_CONTRACT}@8453/transfer?address=${payTo}&uint256=${singleMicro}` : "";
+      const payBar =
+        data.ok && tiers && payTo
+          ? `<div style="margin-bottom:12px;padding:12px;border-radius:10px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.06);">
+              <div style="margin-bottom:8px;"><b>💳 Instant 1-Click Base Mainnet USDC Checkout (${esc(data.productTitle || productId)})</b></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+                <button class="btn btn-primary" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'SINGLE_CALL',outputElId:'quotePayStatus'})">💳 Pay $${esc(tiers.singleCall.priceUsdc)} USDC (1 Call)</button>
+                ${tiers.pack5Gaps ? `<button class="btn" style="border-color:#38bdf8;color:#7dd3fc;font-weight:700;" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'PASS_PACK_5',outputElId:'quotePayStatus'})">🔑 Pay $${esc(tiers.pack5Gaps.priceUsdc)} (5-Call Key · 24h)</button>` : ""}
+                ${tiers.pass24h ? `<button class="btn" style="border-color:#f59e0b;color:#fcd34d;font-weight:700;" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'PASS_24H',outputElId:'quotePayStatus'})">⚡ Pay $${esc(tiers.pass24h.priceUsdc)} (25-Call Key · 24h)</button>` : ""}
+                ${eip681 ? `<a class="btn" href="${esc(eip681)}">📱 Mobile Wallet</a>` : ""}
+                <button class="btn" onclick="copyText('${esc(payTo)}', this)">Copy Base Wallet</button>
+              </div>
+              <div id="quotePayStatus"></div>
+            </div>`
+          : "";
       box.innerHTML = `<div class="card" style="margin-bottom:20px;">
-        <h4>x402 USDC &amp; ERC-8183 Checkout Quote (${resp.ok ? "Ready" : "Blocked"})</h4>
-        <div class="codebox mono">${esc(JSON.stringify(data, null, 2))}</div>
+        <h4>x402 USDC &amp; ERC-8183 Checkout (${resp.ok ? "Ready" : "Blocked"})</h4>
+        ${payBar}
+        <details>
+          <summary class="muted" style="cursor:pointer;margin-bottom:6px;">View raw x402 / ERC-8183 JSON quote (for AI Agents &amp; SDKs)</summary>
+          <div class="codebox mono">${esc(JSON.stringify(data, null, 2))}</div>
+        </details>
       </div>`;
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     function renderCreateStore() {

@@ -26,6 +26,21 @@ export const BASE_MAINNET_USDC_CHECKSUM = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA
 export const ERC20_TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
+/**
+ * Pure ABI encoder for ERC-20 `transfer(address to, uint256 value)` (0xa9059cbb).
+ */
+export function encodeErc20TransferCalldata(toAddress, microUnits) {
+  const cleanAddr = String(toAddress || "").trim().toLowerCase().replace(/^0x/, "");
+  if (!/^[0-9a-f]{40}$/.test(cleanAddr)) {
+    throw new Error("INVALID_ERC20_RECIPIENT_ADDRESS");
+  }
+  const amount = BigInt(microUnits);
+  if (amount <= 0n) {
+    throw new Error("INVALID_ERC20_AMOUNT");
+  }
+  return `0xa9059cbb${cleanAddr.padStart(64, "0")}${amount.toString(16).padStart(64, "0")}`;
+}
+
 const REDIS_USED_TX_KEY = "proofmarket:x402:used-txs:v1";
 const REDIS_PASSES_KEY = "proofmarket:x402:passes:v1";
 
