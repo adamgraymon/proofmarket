@@ -645,12 +645,12 @@ export async function scanPublicRepoOrExtensionUrl(
       veritasReport: structured,
       scannedAt: new Date().toISOString(),
     };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       status: 502,
       error: "SCAN_FAILED",
-      reason: err?.message || String(err),
+      reason: "Unable to complete repository scan from upstream host.",
     };
   } finally {
     clearTimeout(timer);

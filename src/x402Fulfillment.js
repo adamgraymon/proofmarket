@@ -208,8 +208,8 @@ export async function verifyBaseMainnetUsdcPayment({
     }
     const json = await resp.json();
     receipt = json?.result || null;
-  } catch (err) {
-    return { ok: false, error: "BASE_RPC_UNREACHABLE", reason: err?.message || String(err) };
+  } catch {
+    return { ok: false, error: "BASE_RPC_UNREACHABLE", reason: "Unable to reach Base Mainnet RPC endpoint." };
   } finally {
     clearTimeout(timer);
   }
@@ -331,8 +331,8 @@ export async function verifyBaseMainnetErc8183JobFunded({
     }
     const json = await resp.json();
     receipt = json?.result || null;
-  } catch (err) {
-    return { ok: false, error: "BASE_RPC_UNREACHABLE", reason: err?.message || String(err) };
+  } catch {
+    return { ok: false, error: "BASE_RPC_UNREACHABLE", reason: "Unable to reach Base Mainnet RPC endpoint." };
   } finally {
     clearTimeout(timer);
   }

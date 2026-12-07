@@ -462,8 +462,8 @@ export function verifyVeritasNotaryActaOffline(acta, expectedPublicKeyHex) {
     return ok
       ? { valid: true, actaId: acta.actaId, publicKeyHex: pubHex, actaSha256: recomputedHash }
       : { valid: false, reason: "Ed25519 signature verification failed." };
-  } catch (err) {
-    return { valid: false, reason: err?.message || "Verification error." };
+  } catch {
+    return { valid: false, reason: "Ed25519 signature verification failed." };
   }
 }
 
