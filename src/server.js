@@ -303,7 +303,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ok: true,
           service: "proofmarket",
-          version: "0.8.3",
+          version: "0.9.0",
           verifiedBy: "VERITAS-8183",
           veritasApiBase: veritasBaseUrl,
           persistenceBackend: activePersistenceBackend(),
@@ -328,7 +328,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           ...snap,
           service: "proofmarket",
-          version: "0.8.3",
+          version: "0.9.0",
           cryptoProfile: CRYPTO_PROFILE_ID,
           baseBuilderAttribution: getBaseBuilderAttributionMeta(),
           commercialStoresCount: engine.stores.size,
@@ -406,7 +406,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
-          version: "0.8.3",
+          version: "0.9.0",
           description:
             "AI-First Customizable Agent Stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), Local AI Extensions Catalog, Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
           url: `${baseUrl}/s/trustgate/a2a`,
@@ -508,7 +508,7 @@ export async function createProofMarketServer({
       if (req.method === "GET" && url.pathname === "/llms.txt") {
         const stores = engine.listCommercialStores({ baseUrl });
         const txt = [
-          "# ProofMarket (v0.8.3) — Verified by VERITAS-8183",
+          "# ProofMarket (v0.9.0) — Verified by VERITAS-8183",
           "",
           "AI-First Customizable Agent Stores with Mandatory VERITAS-8183 Security Gate, QuantGap 4-Ocean Blind Gap Radar & Horizon-Aware Commit-Reveal Hall of Proof, Base Mainnet x402 USDC Auto-Fulfillment (1x/3x/6x pm_pass_* keys), Base Builder Codes (ERC-8021), Base Mainnet ERC-8183 Non-Custodial Escrow, AES-256-GCM Encrypted Private Vault, Cross-AI Tool/Skill Translator, Live SHA-256 Anti-Drift, Per-Store MCP & A2A Channels, and Ed25519-Verified Reviews.",
           "",

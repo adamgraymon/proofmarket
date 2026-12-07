@@ -388,9 +388,9 @@ test("QuantGap Private Vault Ingest (/api/quantgap/vault-ingest): enforces 401/4
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
 
-  // /healthz reports v0.8.3 hardening, ERC-8021 Base Builder Codes & ERC-8183 Escrow telemetry
+  // /healthz reports v0.9.0 hardening, ERC-8021 Base Builder Codes & ERC-8183 Escrow telemetry
   const health = await fetch(`${base}/healthz`).then((r) => r.json());
-  assert.equal(health.version, "0.8.3");
+  assert.equal(health.version, "0.9.0");
   assert.equal(health.baseBuilderAttribution?.standard, "ERC-8021");
   assert.equal(health.erc8183EscrowSupport?.contract, ERC8183_ESCROW_CONTRACT_BASE);
   assert.equal(health.x402AntiReplay, "INFLIGHT_LOCK_PLUS_REDIS_HSETNX");

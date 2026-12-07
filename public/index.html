@@ -3,169 +3,355 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ProofMarket — AI-First Customizable Agent Stores (Verified by VERITAS-8183)</title>
-  <meta name="description" content="ProofMarket: customizable AI agent stores (/@handle), Local AI Extensions catalog (Ollama, LM Studio, Claude Desktop, Cursor, OpenWebUI), and zero-install GitHub ML/AI repo scanner — verified by VERITAS-8183." />
+  <title>ProofMarket — Verified Agentic Markets &amp; Quantitative Signals (Base USDC)</title>
+  <meta name="description" content="ProofMarket: verified AI agent stores (/@quantgap, /@trustgate), 4-Ocean quantitative gap radar with SHA-256 commit-reveal proof, zero-install GitHub ML/AI repo scanner, and non-custodial Base Mainnet x402 / ERC-8183 checkout." />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="ProofMarket — Verified AI Agent Stores, Local Extensions &amp; Pre-Download Repo Scanner" />
-  <meta property="og:description" content="Scan any GitHub AI/ML repo or MCP URL before downloading (catches .pt/pickle, torch.load, trust_remote_code, npm postinstall with zero PyTorch model.eval() false positives), install Grade A+ local extensions, or open your own /@handle AI store keeping 91%." />
+  <meta property="og:title" content="ProofMarket — Verified Agentic Markets &amp; Quantitative Signals" />
+  <meta property="og:description" content="Verified AI agent stores with mandatory VERITAS-8183 auditing, SHA-256 anti-drift, 4-Ocean QuantGap signals, and instant 1-Click Base Mainnet USDC checkout (x402 + ERC-8183)." />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "ProofMarket",
-    "applicationCategory": "SecurityApplication",
+    "applicationCategory": "FinanceApplication",
     "operatingSystem": "Web, MCP, A2A",
-    "softwareVersion": "0.1.0",
-    "description": "AI-First customizable agent stores (/@handle), VERITAS-graded Local AI Extensions catalog (Ollama, LM Studio, Claude Desktop, Cursor, OpenWebUI, Antigravity), and zero-install GitHub ML/AI repository safety scanner.",
+    "softwareVersion": "0.9.0",
+    "description": "Verified AI agent stores (/@handle), 4-Ocean quantitative gap radar with SHA-256 commit-reveal proof, Local AI Extensions catalog, and zero-install GitHub ML/AI repository safety scanner.",
     "featureList": [
+      "4-Ocean Quantitative Gap Radar (Crypto No-KYC Perps, EIA/CFTC Energy, SEC Form 4 Insiders, U.S. Treasury Macro) with Horizon-Aware SHA-256 Commit-Reveal Hall of Proof",
+      "Instant 1-Click Base Mainnet USDC Checkout (x402 v1 + ERC-8021 Base Builder Codes + ERC-8183 Non-Custodial Escrow)",
       "Zero-Install Pre-Download GitHub Repo & AI Extension Scanner (/scan?url=...)",
-      "AI/ML Specialized Threat Detection (torch.load pickle, binary .pt checkpoints, HuggingFace trust_remote_code, npm postinstall) with zero false positives on PyTorch model.eval()",
-      "Local AI Extensions Catalog with objective VERITAS Safety Grades (A+/A/B/F), Permissions Manifests, and frozen SHA-256 hashes",
-      "Customizable AI Agent Stores (/@handle) with automatic per-store MCP & A2A endpoints and transparent 91% creator / 9% platform x402 USDC settlement",
-      "Ed25519 Offline-Verifiable Reviews & 32/32 Sigstore-Attested ProofMarket Red Team Coverage"
+      "Cross-AI Tool & Skill Translator + Token Compressor across 6 AI runtimes (/translate)",
+      "40/40 Sigstore-Attested ProofMarket Red Team Coverage & Ed25519 Offline-Verifiable Reviews"
     ]
   }
   </script>
   <style>
     :root {
-      --bg: #060913;
-      --surface: #0d1424;
-      --surface-2: #131d33;
-      --border: #223154;
-      --text: #eef2ff;
-      --muted: #94a3b8;
-      --accent: #10b981;
-      --cyan: #38bdf8;
-      --amber: #f59e0b;
-      --danger: #ef4444;
+      --bg: #0c0d10;
+      --surface: #13151a;
+      --surface-2: #191c24;
+      --surface-deep: #090a0d;
+      --border: #22252e;
+      --border-strong: #323746;
+      --text: #eceef2;
+      --muted: #8b92a5;
+      --dim: #636a7d;
+      --green: #22c55e;
+      --green-ink: #052e16;
+      --green-dim: rgba(34, 197, 94, 0.11);
+      --green-border: rgba(34, 197, 94, 0.32);
+      --amber: #eab308;
+      --amber-dim: rgba(234, 179, 8, 0.10);
+      --amber-border: rgba(234, 179, 8, 0.30);
+      --red: #ef4444;
+      --red-dim: rgba(239, 68, 68, 0.11);
+      --red-border: rgba(239, 68, 68, 0.32);
+      --blue: #60a5fa;
+      --blue-dim: rgba(96, 165, 250, 0.10);
+      --blue-border: rgba(96, 165, 250, 0.30);
+      --purple: #a78bfa;
+      --purple-dim: rgba(167, 139, 250, 0.10);
+      --purple-border: rgba(167, 139, 250, 0.30);
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at 15% 0%, #0f213d 0%, var(--bg) 48%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
       color: var(--text);
       min-height: 100vh;
       line-height: 1.5;
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
     }
-    a { color: var(--cyan); text-decoration: none; }
+
+    a { color: var(--green); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    .nav {
-      position: sticky; top: 0; z-index: 20;
-      backdrop-filter: blur(12px);
-      background: rgba(6, 9, 19, 0.85);
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    .dim { color: var(--dim); font-size: 12px; }
+
+    /* Top Live Quant Ticker Bar */
+    .ticker-bar {
+      background: var(--surface-deep);
       border-bottom: 1px solid var(--border);
-      padding: 14px 24px;
-      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      padding: 7px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      overflow-x: auto;
+      white-space: nowrap;
+      font-size: 11.5px;
+      color: var(--muted);
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.15rem; cursor: pointer; }
-    .brand-badge {
-      font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px;
-      background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);
+    .ticker-group { display: flex; align-items: center; gap: 18px; }
+    .ticker-dot {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: var(--green); margin-right: 6px;
     }
-    .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ticker-val { color: var(--text); font-weight: 600; }
+    .ticker-green { color: var(--green); font-weight: 700; }
+    .ticker-amber { color: var(--amber); font-weight: 700; }
+
+    /* Main Compact Navigation */
+    .nav {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(12, 13, 16, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 11px 20px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      cursor: pointer; user-select: none;
+    }
+    .brand-mark {
+      width: 26px; height: 26px; border-radius: 6px;
+      background: var(--green); color: var(--green-ink);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 12px; letter-spacing: -0.04em;
+    }
+    .brand-name { font-weight: 700; font-size: 14.5px; letter-spacing: 0.02em; }
+    .brand-ver {
+      font-size: 11px; padding: 2px 7px; border-radius: 4px;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .nav-links { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .nav-item {
+      background: transparent; color: var(--muted); border: 1px solid transparent;
+      padding: 6px 11px; border-radius: 6px; font-size: 13px; font-weight: 500;
+      cursor: pointer; transition: color 0.12s, background 0.12s, border-color 0.12s;
+    }
+    .nav-item:hover { color: var(--text); background: var(--surface); }
+    .nav-item.active {
+      color: var(--text); background: var(--surface-2); border-color: var(--border-strong); font-weight: 600;
+    }
+
+    /* Buttons */
     .btn {
-      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
-      padding: 8px 14px; border-radius: 9px; font-size: 0.86rem; font-weight: 600; cursor: pointer;
-      transition: all 0.15s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong);
+      padding: 7px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+      text-decoration: none;
     }
-    .btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+    .btn:hover { background: #212530; border-color: #444b5e; text-decoration: none; }
     .btn-primary {
-      background: linear-gradient(135deg, #10b981, #0ea5e9); color: #04101d; border: none;
+      background: var(--green); color: var(--green-ink); border: 1px solid var(--green); font-weight: 700;
     }
-    .btn-primary:hover { filter: brightness(1.08); }
-    .btn-active { border-color: var(--accent); background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
-    .container { max-width: 1160px; margin: 0 auto; padding: 26px 20px 60px; }
-    .hero {
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.11), rgba(56, 189, 248, 0.08));
-      border: 1px solid var(--border); border-radius: 18px; padding: 28px; margin-bottom: 24px;
+    .btn-primary:hover { background: #16a34a; border-color: #16a34a; color: #021a0b; }
+    .btn-ghost {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
     }
-    .hero h1 { font-size: 1.95rem; line-height: 1.2; margin-bottom: 10px; }
-    .hero p { color: var(--muted); max-width: 780px; font-size: 0.96rem; }
-    .kpi-row {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 12px; margin-top: 18px;
+    .btn-ghost:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface); }
+    .btn-escrow {
+      background: var(--purple-dim); border: 1px solid var(--purple-border); color: #ddd6fe;
     }
-    .kpi {
-      background: rgba(13, 20, 36, 0.9); border: 1px solid var(--border);
-      border-radius: 12px; padding: 14px;
+    .btn-escrow:hover { background: rgba(167, 139, 250, 0.18); }
+    .btn-sm { padding: 5px 9px; font-size: 11.5px; }
+
+    /* Layout Container */
+    .container { max-width: 1260px; margin: 0 auto; padding: 20px 20px 64px; }
+
+    /* Split Trading Desk Grid */
+    .desk-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.62fr) minmax(320px, 0.98fr);
+      gap: 16px;
+      align-items: start;
     }
-    .kpi .label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi .val { font-size: 1.3rem; font-weight: 800; margin-top: 4px; color: #f8fafc; }
-    .toolbar {
-      display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      margin-bottom: 18px;
+    @media (max-width: 980px) {
+      .desk-grid { grid-template-columns: 1fr; }
     }
-    .input, select, textarea {
-      background: var(--surface); color: var(--text); border: 1px solid var(--border);
-      border-radius: 9px; padding: 10px 12px; font-size: 0.9rem; width: 100%;
+    .sticky-col { position: sticky; top: 68px; }
+
+    /* Panels / Cards */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
     }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+    .panel-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 10px;
+      background: #101217;
+    }
+    .panel-title { font-size: 13px; font-weight: 700; letter-spacing: 0.01em; color: var(--text); }
+    .panel-body { padding: 16px; }
+
     .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
-      padding: 18px; display: flex; flex-direction: column; gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      display: flex; flex-direction: column; gap: 10px;
     }
+
+    /* Compact Header + Inline Scanner */
+    .desk-intro {
+      display: flex; flex-direction: column; gap: 12px;
+      margin-bottom: 16px;
+      padding: 16px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .desk-intro-top {
+      display: flex; align-items: flex-end; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px;
+    }
+    .desk-intro h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+    .scan-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Inputs */
+    .input, select, textarea {
+      background: var(--surface-deep); color: var(--text);
+      border: 1px solid var(--border-strong); border-radius: 6px;
+      padding: 8px 11px; font-size: 13px; width: 100%;
+      outline: none; transition: border-color 0.12s;
+    }
+    .input:focus, select:focus, textarea:focus { border-color: var(--green); }
+
+    /* Pills / Status Badges (Clinical, restrained) */
     .pill {
-      display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; font-weight: 700;
-      padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2);
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px;
+      border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--muted);
     }
-    .pill-green { color: #34d399; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); }
-    .pill-amber { color: #fbbf24; border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.12); }
-    .pill-red { color: #f87171; border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.12); }
-    .muted { color: var(--muted); font-size: 0.86rem; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; }
+    .pill-green { color: #4ade80; border-color: var(--green-border); background: var(--green-dim); }
+    .pill-amber { color: #facc15; border-color: var(--amber-border); background: var(--amber-dim); }
+    .pill-red { color: #f87171; border-color: var(--red-border); background: var(--red-dim); }
+    .pill-blue { color: #93c5fd; border-color: var(--blue-border); background: var(--blue-dim); }
+    .pill-purple { color: #ddd6fe; border-color: var(--purple-border); background: var(--purple-dim); }
+
+    /* Tables (Orderbook style) */
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th {
+      text-align: left; padding: 9px 14px; font-size: 11px; text-transform: uppercase;
+      letter-spacing: 0.04em; color: var(--dim); font-weight: 600;
+      background: #101217; border-bottom: 1px solid var(--border);
+    }
+    td { padding: 10px 14px; border-bottom: 1px solid #1b1e27; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tbody tr.selectable { cursor: pointer; transition: background 0.1s; }
+    tbody tr.selectable:hover { background: #171a22; }
+    tbody tr.selected-row { background: rgba(34, 197, 94, 0.06); }
+
+    /* Tier Selector Tiles in Execution Ticket */
+    .tier-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .tier-tile {
+      background: var(--surface-deep); border: 1px solid var(--border);
+      border-radius: 6px; padding: 9px 8px; text-align: center; cursor: pointer;
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .tier-tile:hover { border-color: var(--border-strong); }
+    .tier-tile.active {
+      border-color: var(--green); background: var(--green-dim);
+    }
+    .tier-tile .t-price { font-size: 14px; font-weight: 700; color: var(--text); }
+    .tier-tile.active .t-price { color: #4ade80; }
+    .tier-tile .t-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+    /* 4-Ocean Matrix */
+    .ocean-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 960px) { .ocean-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 560px) { .ocean-grid { grid-template-columns: 1fr; } }
+    .ocean-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 2px solid var(--green);
+      border-radius: 8px;
+      padding: 13px;
+      display: flex; flex-direction: column; gap: 6px;
+      cursor: pointer; transition: background 0.12s, border-color 0.12s;
+    }
+    .ocean-card:hover { background: var(--surface-2); }
+
+    /* Grids & Helpers */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
     .codebox {
-      background: #050811; border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+      background: var(--surface-deep); border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+      font-size: 12px; color: #cbd5e1;
+    }
+    .status-box {
+      margin-top: 10px; padding: 11px 13px; border-radius: 6px;
+      border: 1px solid var(--border-strong); background: var(--surface-deep); font-size: 12.5px;
     }
     .banner-legal {
-      background: rgba(245, 158, 11, 0.09); border: 1px solid rgba(245, 158, 11, 0.35);
-      border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-size: 0.86rem; color: #fde68a;
+      background: var(--amber-dim); border: 1px solid var(--amber-border);
+      border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; font-size: 12.5px; color: #fde68a;
     }
-    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
-    .field label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
-    .status-box { margin-top: 12px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
-    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
-    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-    th { color: var(--muted); font-weight: 700; }
+    .kv-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 5px 0; font-size: 12px; border-bottom: 1px solid #1b1e27;
+    }
+    .kv-row:last-child { border-bottom: none; }
+    details summary {
+      cursor: pointer; font-size: 12px; color: var(--muted); user-select: none;
+      padding: 4px 0;
+    }
+    details summary:hover { color: var(--text); }
+    .section-gap { margin-top: 16px; }
   </style>
 </head>
 <body>
+  <!-- Live Quantitative Ticker Strip -->
+  <div class="ticker-bar mono">
+    <div class="ticker-group">
+      <span><span class="ticker-dot"></span><span class="ticker-green">BASE MAINNET (8453)</span></span>
+      <span>RAIL: <span class="ticker-val">x402 v1 · ERC-8183 · ERC-8021</span></span>
+      <span>RED TEAM: <span class="ticker-green" id="ticker-redteam">40/40 (100%)</span></span>
+      <span>M2M ACTIONS: <span class="ticker-val" id="ticker-actions">—</span></span>
+      <span>CREATOR SPLIT: <span class="ticker-val">91% / 9%</span></span>
+      <span>CUSTODY: <span class="ticker-val">ZERO</span></span>
+    </div>
+    <div class="ticker-group">
+      <a href="https://own-adam.onrender.com/" target="_blank" rel="noopener" style="color:var(--muted);">Auditor: VERITAS-8183 ↗</a>
+      <a href="https://glama.ai/mcp/connectors/io.github.adamgraymon/proofmarket" target="_blank" rel="noopener" style="color:var(--green);">Glama MCP Verified ↗</a>
+    </div>
+  </div>
+
+  <!-- Compact Navigation -->
   <nav class="nav">
     <div class="brand" onclick="navigate('/')">
-      <span>ProofMarket</span>
-      <span class="brand-badge">Verified by VERITAS-8183</span>
+      <span class="brand-mark">PM</span>
+      <span class="brand-name">PROOFMARKET</span>
+      <span class="brand-ver mono">v0.9.0</span>
     </div>
     <div class="nav-links">
-      <button class="btn" id="nav-commercial" onclick="showCommercialTab()">Commercial Stores</button>
-      <button class="btn" id="nav-extensions" onclick="showExtensionsTab()">Local AI Extensions</button>
-      <button class="btn" id="nav-translate" onclick="navigate('/translate')">Cross-AI Translator</button>
-      <button class="btn" id="nav-directory" onclick="showDirectoryTab()">Public Directory (No Resale)</button>
-      <button class="btn btn-primary" id="nav-create" onclick="navigate('/create-store')">+ Open AI Store</button>
-      <button class="btn" id="nav-verify" onclick="navigate('/verify')">Verify Proofs</button>
+      <button class="nav-item" id="nav-commercial" onclick="showCommercialTab()">Markets</button>
+      <button class="nav-item" id="nav-quantgap" onclick="navigate('/@quantgap')">/@quantgap</button>
+      <button class="nav-item" id="nav-extensions" onclick="showExtensionsTab()">Local Extensions</button>
+      <button class="nav-item" id="nav-translate" onclick="navigate('/translate')">Cross-AI Translator</button>
+      <button class="nav-item" id="nav-directory" onclick="showDirectoryTab()">Public Directory</button>
+      <button class="nav-item" id="nav-verify" onclick="navigate('/verify')">Verify Proofs</button>
+      <button class="btn btn-primary btn-sm" id="nav-create" onclick="navigate('/create-store')" style="margin-left:6px;">+ Open Store</button>
     </div>
   </nav>
 
   <main class="container" id="app">
-    <div class="hero">
-      <h1>ProofMarket — Customizable AI Agent Stores with Cryptographic Proof</h1>
-      <p>
-        Open your own customizable AI store (<code>/@handle</code>), pass the mandatory
-        <b>VERITAS-8183</b> security gate with frozen <code>SHA-256</code> anti-drift, receive instant
-        <b>MCP</b> &amp; <b>A2A</b> channels, and keep <b>91%</b> of every <code>x402</code> USDC sale.
-      </p>
-      <div class="kpi-row">
-        <div class="kpi"><div class="label">Creator Take-Home</div><div class="val">91% (0% Fixed)</div></div>
-        <div class="kpi"><div class="label">Security Gate</div><div class="val">VERITAS-8183</div></div>
-        <div class="kpi"><div class="label">Official MCP Connector</div><div class="val"><a href="https://glama.ai/mcp/connectors/io.github.adamgraymon/proofmarket" target="_blank" rel="noopener">Glama Verified</a></div></div>
-        <div class="kpi"><div class="label">Red Team Coverage</div><div class="val" id="kpi-redteam">Loading...</div></div>
-      </div>
-      <div style="margin-top:18px;display:flex;gap:8px;flex-wrap:wrap;">
-        <input class="input" id="quickScanUrl" style="flex:1;min-width:260px;" placeholder="Paste any GitHub repo (e.g. https://github.com/Sennadir/TS_JEPA) or MCP URL to scan before downloading..." />
-        <button class="btn btn-primary" onclick="runQuickRepoScan()">Scan Before Downloading</button>
-      </div>
-      <div id="quickScanOutput"></div>
-    </div>
-    <div id="view">Loading ProofMarket...</div>
+    <div id="view" class="muted">Loading ProofMarket trading desk...</div>
   </main>
 
   <script>
@@ -173,6 +359,11 @@
     let cachedStores = [];
     let cachedDirectory = null;
     let cachedScorecard = null;
+    let selectedTicket = { handle: "quantgap", productId: "quantgap-ocean-crypto", tier: "SINGLE_CALL" };
+    let activeTicketQuote = null;
+
+    const BASE_CHAIN_ID_HEX = "0x2105";
+    const BASE_USDC_CONTRACT = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
     function esc(str) {
       return String(str ?? "")
@@ -185,6 +376,7 @@
     function navigate(path) {
       window.history.pushState({}, "", path);
       renderRoute();
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
 
     function showCommercialTab() {
@@ -201,9 +393,7 @@
 
     function showDirectoryTab() {
       currentTab = "directory";
-      if (window.location.pathname !== "/") {
-        window.history.pushState({}, "", "/");
-      }
+      if (window.location.pathname !== "/") window.history.pushState({}, "", "/");
       renderRoute();
     }
 
@@ -211,114 +401,401 @@
 
     async function loadInitialMeta() {
       try {
-        const sc = await fetch("/api/proofs/scorecard").then((r) => r.json());
-        cachedScorecard = sc;
-        const el = document.getElementById("kpi-redteam");
-        if (el && sc?.summary) {
-          el.textContent = `${sc.summary.passedCount}/${sc.summary.totalScenarios} (${sc.summary.functionalPromiseCoverage.coveragePct}%)`;
+        const [sc, metrics] = await Promise.all([
+          fetch("/api/proofs/scorecard").then((r) => r.json()).catch(() => null),
+          fetch("/api/metrics?autoload=1").then((r) => r.json()).catch(() => null),
+        ]);
+        if (sc?.summary) {
+          cachedScorecard = sc;
+          const rt = document.getElementById("ticker-redteam");
+          if (rt) rt.textContent = `${sc.summary.passedCount}/${sc.summary.totalScenarios} (${sc.summary.functionalPromiseCoverage.coveragePct}%)`;
+        }
+        const totalAct = metrics?.totals?.totalExternalActions ?? metrics?.totalExternalActions;
+        if (Number.isFinite(Number(totalAct))) {
+          const el = document.getElementById("ticker-actions");
+          if (el) el.textContent = Number(totalAct).toLocaleString("en-US");
         }
       } catch {}
     }
 
+    function setActiveNav(id) {
+      ["nav-commercial", "nav-quantgap", "nav-extensions", "nav-translate", "nav-directory", "nav-verify"].forEach((k) => {
+        const el = document.getElementById(k);
+        if (el) el.className = k === id ? "nav-item active" : "nav-item";
+      });
+    }
+
     async function renderRoute() {
       const p = window.location.pathname;
-      const setActive = (id) => {
-        ["nav-commercial", "nav-extensions", "nav-translate", "nav-directory", "nav-verify"].forEach((k) => {
-          const el = document.getElementById(k);
-          if (el) el.className = k === id ? "btn btn-active" : "btn";
-        });
-      };
-      if (p === "/create-store") { setActive(""); return renderCreateStore(); }
-      if (p === "/translate") { setActive("nav-translate"); return renderTranslatePage(); }
-      if (p === "/verify") { setActive("nav-verify"); return renderVerifyPage(); }
-      if (/^\/@[a-zA-Z0-9_-]+$/.test(p)) { setActive(""); return renderStoreDetail(p.slice(2)); }
+      if (p === "/create-store") { setActiveNav(""); return renderCreateStore(); }
+      if (p === "/translate") { setActiveNav("nav-translate"); return renderTranslatePage(); }
+      if (p === "/verify") { setActiveNav("nav-verify"); return renderVerifyPage(); }
+      if (/^\/@[a-zA-Z0-9_-]+$/.test(p)) {
+        const handle = p.slice(2);
+        setActiveNav(handle.toLowerCase() === "quantgap" ? "nav-quantgap" : "");
+        return renderStoreDetail(handle);
+      }
       return renderHome();
+    }
+
+    function renderUniversalScannerBar() {
+      return `
+        <div class="desk-intro">
+          <div class="desk-intro-top">
+            <div>
+              <h1>Verified Agentic Markets &amp; Quantitative Signal Desk</h1>
+              <div class="muted">Cryptographically audited AI stores, 4-Ocean quantitative gaps with SHA-256 commit-reveal proof, and non-custodial Base Mainnet USDC settlement.</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="pill pill-green">VERITAS-8183 Gate</span>
+              <span class="pill">x402 v1</span>
+              <span class="pill pill-purple">ERC-8183 Escrow</span>
+            </div>
+          </div>
+          <div class="scan-row">
+            <input class="input mono" id="quickScanUrl" style="flex:1;min-width:250px;" placeholder="Zero-Install Security Scan: paste any GitHub repo (https://github.com/owner/repo) or MCP URL..." />
+            <button class="btn btn-primary" onclick="runQuickRepoScan()">Scan Before Installing</button>
+          </div>
+          <div id="quickScanOutput"></div>
+        </div>
+      `;
     }
 
     async function renderHome() {
       const view = document.getElementById("view");
-      document.getElementById("nav-commercial").className = currentTab === "commercial" ? "btn btn-active" : "btn";
-      document.getElementById("nav-extensions").className = currentTab === "extensions" ? "btn btn-active" : "btn";
-      document.getElementById("nav-directory").className = currentTab === "directory" ? "btn btn-active" : "btn";
+      setActiveNav(
+        currentTab === "extensions"
+          ? "nav-extensions"
+          : currentTab === "directory"
+            ? "nav-directory"
+            : "nav-commercial"
+      );
 
       if (currentTab === "extensions") {
         const data = await fetch("/api/extensions").then((r) => r.json());
         const exts = data.extensions || [];
         view.innerHTML = `
-          <div class="toolbar">
-            <div>
-              <h2>Local AI Extensions Catalog (Ollama · LM Studio · Claude Desktop · Cursor · OpenWebUI · Antigravity)</h2>
-              <div class="muted">Every local extension carries an objective VERITAS Local Safety Grade (A+/A/B), explicit Permissions Manifest, and frozen SHA-256 bundle hash.</div>
+          ${renderUniversalScannerBar()}
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Local AI Extensions Catalog (Verified SHA-256 Bundles)</div>
+                <div class="dim">Ollama · LM Studio · Claude Desktop · Cursor · OpenWebUI · Antigravity</div>
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                ${["all", "ollama", "lm-studio", "claude-desktop", "cursor", "openwebui", "antigravity"]
+                  .map((rt) => `<button class="btn btn-sm btn-ghost" onclick="filterExtensionsByRuntime('${rt}')">${rt === "all" ? "All" : rt}</button>`)
+                  .join("")}
+              </div>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${["all", "ollama", "lm-studio", "claude-desktop", "cursor", "openwebui", "antigravity"]
-                .map((rt) => `<button class="btn" onclick="filterExtensionsByRuntime('${rt}')">${rt === "all" ? "All Runtimes" : rt}</button>`)
-                .join("")}
+            <div class="panel-body">
+              <div class="grid" id="extensionsGrid"></div>
             </div>
           </div>
-          <div class="grid" id="extensionsGrid"></div>
         `;
         window.__allLocalExtensions = exts;
         renderExtensionCards(exts);
         return;
       }
 
-      if (currentTab === "commercial") {
-        const data = await fetch("/api/stores").then((r) => r.json());
-        cachedStores = data.stores || [];
-        view.innerHTML = `
-          <div class="toolbar">
-            <div>
-              <h2>Commercial Verified Stores (100% Opt-In)</h2>
-              <div class="muted">Every product passed the mandatory VERITAS-8183 security gate and carries live SHA-256 anti-drift monitoring.</div>
-            </div>
-            <div style="display:flex;gap:8px;min-width:260px;">
-              <input class="input" id="searchStores" placeholder="Search stores or skills..." oninput="filterCommercialStores(this.value)" />
-            </div>
-          </div>
-          <div class="grid" id="storesGrid"></div>
-        `;
-        renderCommercialCards(cachedStores);
-      } else {
-        view.innerHTML = `<div class="muted">Loading live VERITAS-8183 Public Directory...</div>`;
+      if (currentTab === "directory") {
+        view.innerHTML = `${renderUniversalScannerBar()}<div class="muted">Loading live VERITAS-8183 Public Directory...</div>`;
         const dir = cachedDirectory || (await fetch("/api/directory").then((r) => r.json()));
         cachedDirectory = dir;
         const items = dir.items || [];
         view.innerHTML = `
+          ${renderUniversalScannerBar()}
           <div class="banner-legal">
-            <b>Separation Notice (Zero Unauthorized Resale):</b> These services are direct public endpoints indexed by
-            <b>VERITAS-8183</b>. ProofMarket <b>never resells, proxies, or collects fees</b> on Public Directory listings
-            (enforced by HTTP 403 code guard). Are you the owner? Click <b>Claim &amp; Open Store</b> to opt in, or request removal anytime.
+            <b>Separation of Powers (Zero Unauthorized Resale):</b> These are direct public endpoints indexed by <b>VERITAS-8183</b>. ProofMarket never resells, proxies, or collects fees on Public Directory listings (enforced by HTTP 403 guard). Owners can opt in via <b>Claim &amp; Open Store</b> or request removal anytime.
           </div>
-          <div class="toolbar">
-            <div>
-              <h2>VERITAS Public Directory (${items.length} External Nodes · ${dir.counts?.auditedMcpServersTotal || 0} Audited MCPs)</h2>
-              <div class="muted">Live read-only feed from <code>${esc(dir.source)}</code></div>
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">VERITAS Public Notary Directory (${items.length} Nodes · ${dir.counts?.auditedMcpServersTotal || 0} Audited MCPs)</div>
+              <span class="dim mono">Source: ${esc(dir.source)}</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Node / Store</th>
+                    <th>Seal</th>
+                    <th>Status</th>
+                    <th style="text-align:right;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${items
+                    .map(
+                      (item) => `<tr>
+                        <td>
+                          <b>${esc(item.name)}</b>
+                          <div class="dim mono">${esc(item.id)}</div>
+                        </td>
+                        <td><span class="pill pill-green mono">${"★".repeat(item.starLevel || 1)} ${item.reputationScore}/100</span></td>
+                        <td><span class="pill pill-amber">NO RESALE</span></td>
+                        <td style="text-align:right;white-space:nowrap;">
+                          <a class="btn btn-sm btn-ghost" href="${esc(item.veritasSealUrl)}" target="_blank" rel="noopener">Seal</a>
+                          <button class="btn btn-sm btn-primary" onclick="navigate('/create-store?claim=${encodeURIComponent(item.id)}')">Claim Store</button>
+                          <a class="btn btn-sm btn-ghost" href="${esc(item.removalRequestUrl)}" target="_blank" rel="noopener">Remove</a>
+                        </td>
+                      </tr>`
+                    )
+                    .join("")}
+                </tbody>
+              </table>
             </div>
           </div>
-          <div class="grid">
-            ${items
-              .map(
-                (item) => `
-              <div class="card">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <span class="pill pill-amber">PUBLIC DIRECTORY · NO RESALE</span>
-                  <span class="pill pill-green">${"★".repeat(item.starLevel || 1)} (${item.reputationScore}/100)</span>
+        `;
+        return;
+      }
+
+      // Default: Commercial Markets Trading Desk (Split Workspace)
+      const data = await fetch("/api/stores").then((r) => r.json());
+      cachedStores = data.stores || [];
+
+      const flatProducts = [];
+      for (const s of cachedStores) {
+        for (const p of s.products || []) {
+          flatProducts.push({ store: s, product: p });
+        }
+      }
+      // Ensure selectedTicket points to a valid paid product if available
+      const defaultPaid =
+        flatProducts.find((x) => x.store.handle === selectedTicket.handle && x.product.id === selectedTicket.productId && x.product.priceUsdc > 0) ||
+        flatProducts.find((x) => x.product.priceUsdc > 0);
+      if (defaultPaid) {
+        selectedTicket.handle = defaultPaid.store.handle;
+        selectedTicket.productId = defaultPaid.product.id;
+      }
+
+      view.innerHTML = `
+        ${renderUniversalScannerBar()}
+        <div class="desk-grid">
+          <!-- Left Column: Orderbook Table + Verified Stores -->
+          <div style="display:flex;flex-direction:column;gap:16px;">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <div class="panel-title">Live Verified Instruments &amp; Services</div>
+                  <div class="dim">Click any instrument to load into the Base Mainnet Execution Ticket →</div>
                 </div>
-                <h3>${esc(item.name)}</h3>
-                <div class="muted mono">${esc(item.id)}</div>
-                <div class="muted">${esc(item.disclaimer)}</div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px;">
-                  <a class="btn" href="${esc(item.veritasSealUrl)}" target="_blank" rel="noopener">Inspect VERITAS Seal</a>
-                  <button class="btn btn-primary" onclick="navigate('/create-store?claim=${encodeURIComponent(item.id)}')">Claim &amp; Open Store</button>
-                  <a class="btn" href="${esc(item.removalRequestUrl)}" target="_blank" rel="noopener">Request Removal</a>
+                <div style="width:220px;">
+                  <input class="input" id="searchStores" placeholder="Filter instruments or stores..." oninput="filterDeskOrderbook(this.value)" style="padding:6px 10px;font-size:12px;" />
                 </div>
-              </div>`
-              )
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Instrument / Deliverable</th>
+                      <th>Store</th>
+                      <th>Integrity</th>
+                      <th style="text-align:right;">Unit Price</th>
+                      <th style="text-align:right;">Rail</th>
+                    </tr>
+                  </thead>
+                  <tbody id="orderbookBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">Active Opt-In Agent Stores (${cachedStores.length})</div>
+                <span class="dim">Every store exposes dedicated MCP + A2A JSON-RPC endpoints</span>
+              </div>
+              <div class="panel-body">
+                <div class="grid-2" id="storesGrid"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Sticky Base Mainnet Execution Ticket -->
+          <aside class="sticky-col" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="panel" id="executionTicketPanel">
+              <div class="panel-head">
+                <div class="panel-title">Execution Ticket · Base USDC</div>
+                <span class="pill pill-green mono">Chain 8453</span>
+              </div>
+              <div class="panel-body" id="executionTicketBody">
+                <div class="muted">Loading live x402 / ERC-8183 quote...</div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">Independent Proof Stack</div>
+                <button class="btn btn-sm btn-ghost" onclick="navigate('/verify')">Inspect All</button>
+              </div>
+              <div class="panel-body" style="padding:10px 16px;">
+                <div class="kv-row"><span class="muted">Security Auditor</span><span class="mono" style="color:var(--green);">VERITAS-8183 (M8ven B)</span></div>
+                <div class="kv-row"><span class="muted">Red Team Coverage</span><span class="mono">40/40 (100% Sigstore)</span></div>
+                <div class="kv-row"><span class="muted">Escrow Contract</span><span class="mono">0xd4f7...0a5e (Base)</span></div>
+                <div class="kv-row"><span class="muted">Signal Integrity</span><span class="mono">SHA-256 Commit-Reveal</span></div>
+                <div class="kv-row"><span class="muted">Creator Revenue Share</span><span class="mono">91% Creator / 9% Fee</span></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      `;
+
+      window.__flatProducts = flatProducts;
+      renderOrderbookRows(flatProducts);
+      renderCommercialCards(cachedStores);
+      if (defaultPaid) {
+        loadExecutionTicket(selectedTicket.handle, selectedTicket.productId);
+      }
+    }
+
+    function filterDeskOrderbook(q) {
+      const term = String(q || "").trim().toLowerCase();
+      const all = window.__flatProducts || [];
+      const filtered = all.filter(({ store, product }) =>
+        `${store.handle} ${store.displayName} ${product.id} ${product.title} ${product.description}`.toLowerCase().includes(term)
+      );
+      renderOrderbookRows(filtered);
+    }
+
+    function renderOrderbookRows(items) {
+      const tbody = document.getElementById("orderbookBody");
+      if (!tbody) return;
+      if (items.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center;padding:20px;">No matching verified instruments.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = items
+        .map(({ store, product }) => {
+          const isSel = store.handle === selectedTicket.handle && product.id === selectedTicket.productId;
+          const isFree = Number(product.priceUsdc) === 0;
+          const isEscrow = Number(product.priceUsdc) >= 0.5;
+          return `<tr class="selectable ${isSel ? "selected-row" : ""}" onclick="${isFree ? `navigate('/@${esc(store.handle)}')` : `selectOrderbookInstrument('${esc(store.handle)}','${esc(product.id)}')`}">
+            <td>
+              <div style="font-weight:600;color:var(--text);">${esc(product.title)}</div>
+              <div class="dim" style="max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(product.description)}</div>
+            </td>
+            <td class="mono" style="color:var(--muted);">@${esc(store.handle)}</td>
+            <td><span class="pill ${product.integrity?.intact ? "pill-green" : "pill-red"} mono">${product.integrity?.intact ? "SHA-256 ✓" : "DRIFT"}</span></td>
+            <td class="mono" style="text-align:right;font-weight:700;color:${isFree ? "var(--muted)" : "var(--text)"};">${isFree ? "FREE" : `$${Number(product.priceUsdc).toFixed(2)}`}</td>
+            <td style="text-align:right;white-space:nowrap;">
+              ${
+                isFree
+                  ? `<span class="pill">OPEN</span>`
+                  : isEscrow
+                    ? `<span class="pill pill-purple">x402 / 8183</span>`
+                    : `<span class="pill pill-green">x402 USDC</span>`
+              }
+            </td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    function selectOrderbookInstrument(handle, productId) {
+      selectedTicket = { handle, productId, tier: "SINGLE_CALL" };
+      renderOrderbookRows(window.__flatProducts || []);
+      loadExecutionTicket(handle, productId);
+    }
+
+    async function loadExecutionTicket(handle, productId) {
+      const body = document.getElementById("executionTicketBody");
+      if (!body) return;
+      body.innerHTML = `<div class="muted">Fetching live Base Mainnet quote for <span class="mono">${esc(productId)}</span>...</div>`;
+      try {
+        const resp = await fetch("/api/checkout/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ handle, productId }),
+        });
+        const quote = await resp.json();
+        activeTicketQuote = quote;
+        renderExecutionTicketBody(body, handle, productId, quote);
+      } catch (err) {
+        body.innerHTML = `<div class="status-box">Error loading quote: ${esc(err.message)}</div>`;
+      }
+    }
+
+    function setTicketTier(tier) {
+      selectedTicket.tier = tier;
+      const body = document.getElementById("executionTicketBody");
+      if (body && activeTicketQuote) {
+        renderExecutionTicketBody(body, selectedTicket.handle, selectedTicket.productId, activeTicketQuote);
+      }
+    }
+
+    function renderExecutionTicketBody(container, handle, productId, quote) {
+      if (!quote?.ok || !quote.hybridPaymentTiers) {
+        container.innerHTML = `<div class="status-box"><span class="pill pill-amber">${esc(quote?.mode || quote?.error || "UNAVAILABLE")}</span> <div class="muted" style="margin-top:6px;">${esc(quote?.reason || "Select a paid instrument to execute Base Mainnet checkout.")}</div></div>`;
+        return;
+      }
+      const tiers = quote.hybridPaymentTiers;
+      const payTo = quote.pricingBreakdown?.creatorPayoutWallet || "";
+      const activeTier = selectedTicket.tier || "SINGLE_CALL";
+      const tierMap = {
+        SINGLE_CALL: { label: "1 Call", price: tiers.singleCall.priceUsdc, sub: "Single delivery" },
+        PASS_PACK_5: { label: "5 Calls", price: tiers.pack5Gaps.priceUsdc, sub: "24h key" },
+        PASS_24H: { label: "25 Calls", price: tiers.pass24h.priceUsdc, sub: "24h Pro key" },
+      };
+      const cur = tierMap[activeTier] || tierMap.SINGLE_CALL;
+      const chosenAccept = (quote.accepts || []).find((a) => a.extra?.tier === activeTier) || quote.accepts?.[0];
+      const micro = chosenAccept?.maxAmountRequired || "";
+      const eip681 = payTo && micro ? `ethereum:${BASE_USDC_CONTRACT}@8453/transfer?address=${payTo}&uint256=${micro}` : "";
+      const escrowEligible = Boolean(quote.escrowOption?.eligible);
+      const erc8021Active = Boolean(quote.erc8021Attribution?.active);
+
+      container.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span class="dim mono">@${esc(handle)}</span>
+              ${erc8021Active ? `<span class="pill pill-green mono">ERC-8021: ${esc(quote.erc8021Attribution.builderCodes.join(","))}</span>` : `<span class="pill mono">x402 v1</span>`}
+            </div>
+            <div style="font-weight:700;font-size:14px;margin-top:3px;">${esc(quote.productTitle || productId)}</div>
+          </div>
+
+          <div class="tier-grid">
+            ${["SINGLE_CALL", "PASS_PACK_5", "PASS_24H"]
+              .map((k) => {
+                const t = tierMap[k];
+                return `<div class="tier-tile ${activeTier === k ? "active" : ""}" onclick="setTicketTier('${k}')">
+                  <div class="t-price mono">$${esc(t.price)}</div>
+                  <div class="t-sub">${esc(t.label)} · ${esc(t.sub)}</div>
+                </div>`;
+              })
               .join("")}
           </div>
-        `;
-      }
+
+          <div style="display:flex;flex-direction:column;gap:7px;">
+            <button class="btn btn-primary" style="width:100%;padding:10px 14px;" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'${esc(activeTier)}',outputElId:'deskTicketOutput'})">
+              Execute $${esc(cur.price)} USDC Transfer (1-Click)
+            </button>
+            ${
+              escrowEligible
+                ? `<button class="btn btn-escrow" style="width:100%;" onclick="payWithErc8183Escrow({handle:'${esc(handle)}',productId:'${esc(productId)}',outputElId:'deskTicketOutput'})">Lock $${esc(tiers.singleCall.priceUsdc)} via ERC-8183 Escrow</button>`
+                : ""
+            }
+            <div style="display:flex;gap:6px;">
+              ${eip681 ? `<a class="btn btn-sm btn-ghost" style="flex:1;" href="${esc(eip681)}">Mobile Wallet</a>` : ""}
+              <button class="btn btn-sm btn-ghost" style="flex:1;" onclick="copyText('${esc(payTo)}', this)">Copy Base Wallet</button>
+              <button class="btn btn-sm btn-ghost" style="flex:1;" onclick="navigate('/@${esc(handle)}')">Open Store →</button>
+            </div>
+          </div>
+
+          ${renderSavedPassShortcut(handle, "deskTicketOutput", productId)}
+
+          <div style="background:var(--surface-deep);border:1px solid var(--border);border-radius:6px;padding:9px 11px;">
+            <div class="kv-row"><span class="dim">Settlement Asset</span><span class="mono">USDC (Base Mainnet)</span></div>
+            <div class="kv-row"><span class="dim">Payout Wallet</span><span class="mono">${esc(payTo.slice(0, 10))}...${esc(payTo.slice(-6))}</span></div>
+            <div class="kv-row"><span class="dim">Manifest SHA-256</span><span class="mono">${esc((quote.verifiedProductSha256 || "").slice(0, 16))}...</span></div>
+          </div>
+
+          <div id="deskTicketOutput"></div>
+
+          <details>
+            <summary>Machine-readable x402 / ERC-8183 JSON quote (for AI Agents)</summary>
+            <div class="codebox mono" style="max-height:220px;margin-top:6px;">${esc(JSON.stringify(quote, null, 2))}</div>
+          </details>
+        </div>
+      `;
     }
 
     function filterExtensionsByRuntime(rt) {
@@ -333,35 +810,26 @@
       grid.innerHTML = exts
         .map(
           (e) => `
-        <div class="card" style="border-top:3px solid #38bdf8;">
+        <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <span class="pill pill-green">${esc(e.localSafetyGrade?.badge || "VERITAS Local Safe")}</span>
-            <span class="pill">${e.priceUsdc === 0 ? "FREE (0 USDC)" : `${e.priceUsdc} USDC`}</span>
+            <span class="pill mono">${e.priceUsdc === 0 ? "FREE (0 USDC)" : `$${e.priceUsdc} USDC`}</span>
           </div>
-          <h3>${esc(e.title)}</h3>
+          <div style="font-weight:700;font-size:14px;">${esc(e.title)}</div>
           <p class="muted">${esc(e.description)}</p>
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
-            ${(e.compatibleRuntimes || []).map((r) => `<span class="pill">${esc(r)}</span>`).join("")}
+            ${(e.compatibleRuntimes || []).map((r) => `<span class="pill mono">${esc(r)}</span>`).join("")}
           </div>
-          <div class="muted mono">
-            Permissions: FS=${esc(e.permissionsManifest?.filesystemAccess || "NONE")} · NET=${e.permissionsManifest?.networkAccess ? "YES" : "OFFLINE"} · SHELL=${e.permissionsManifest?.shellExec ? "YES" : "BLOCKED"}<br/>
-            SHA-256: ${esc(e.integrity?.currentSha256?.slice(0, 20) || "")}...
+          <div class="dim mono">
+            FS=${esc(e.permissionsManifest?.filesystemAccess || "NONE")} · NET=${e.permissionsManifest?.networkAccess ? "YES" : "OFFLINE"} · SHELL=${e.permissionsManifest?.shellExec ? "YES" : "BLOCKED"} · SHA=${esc(e.integrity?.currentSha256?.slice(0, 14) || "")}...
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px;">
-            <button class="btn btn-primary" onclick="copyText('${esc(e.installCommand)}', this)">Copy Install + SHA-256</button>
-            <button class="btn" onclick="navigate('/@${esc(e.storeHandle)}')">Store @${esc(e.storeHandle)}</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:6px;">
+            <button class="btn btn-sm btn-primary" onclick="copyText('${esc(e.installCommand)}', this)">Copy Install + SHA-256</button>
+            <button class="btn btn-sm btn-ghost" onclick="navigate('/@${esc(e.storeHandle)}')">@${esc(e.storeHandle)}</button>
           </div>
         </div>`
         )
         .join("");
-    }
-
-    function filterCommercialStores(q) {
-      const term = String(q || "").trim().toLowerCase();
-      const filtered = cachedStores.filter((s) =>
-        `${s.handle} ${s.displayName} ${s.tagline} ${(s.products || []).map((p) => p.title).join(" ")}`.toLowerCase().includes(term)
-      );
-      renderCommercialCards(filtered);
     }
 
     function renderCommercialCards(stores) {
@@ -370,22 +838,23 @@
       grid.innerHTML = stores
         .map(
           (s) => `
-        <div class="card" style="border-top: 3px solid ${esc(s.theme?.accentColor || "#10b981")};">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <span class="pill pill-green">${esc(s.veritasSeal?.sealBadge || "VERITAS Verified")}</span>
-            <span class="pill">${s.integritySummary?.allProductsIntact ? "SHA-256 Intact" : "Drift Alert"}</span>
+            <span class="pill mono">${s.integritySummary?.allProductsIntact ? "SHA-256 INTACT" : "DRIFT"}</span>
           </div>
-          <h3>${esc(s.displayName)} <span class="muted mono">@${esc(s.handle)}</span></h3>
+          <div>
+            <span style="font-weight:700;font-size:14.5px;">${esc(s.displayName)}</span>
+            <span class="dim mono" style="margin-left:6px;">@${esc(s.handle)}</span>
+          </div>
           <p class="muted">${esc(s.tagline)}</p>
-          <div class="muted">
-            <b>${s.products.length}</b> verified product(s) ·
-            <b>${s.reviewsSummary.verifiedReviewsCount}</b> Ed25519 review(s) ·
-            Split: <b>91%</b> creator
+          <div class="dim mono">
+            ${s.products.length} products · ${s.reviewsSummary.verifiedReviewsCount} Ed25519 reviews · 91% creator
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px;">
-            <button class="btn btn-primary" onclick="navigate('/@${esc(s.handle)}')">Open Store</button>
-            <button class="btn" onclick="copyText('${esc(s.channels.mcpEndpoint)}', this)">Copy MCP</button>
-            <button class="btn" onclick="copyText('${esc(s.channels.a2aEndpoint)}', this)">Copy A2A</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:6px;">
+            <button class="btn btn-sm btn-primary" onclick="navigate('/@${esc(s.handle)}')">Open Store</button>
+            <button class="btn btn-sm btn-ghost" onclick="copyText('${esc(s.channels.mcpEndpoint)}', this)">Copy MCP</button>
+            <button class="btn btn-sm btn-ghost" onclick="copyText('${esc(s.channels.a2aEndpoint)}', this)">Copy A2A</button>
           </div>
         </div>`
         )
@@ -396,87 +865,115 @@
       const view = document.getElementById("view");
       const resp = await fetch(`/api/stores/${encodeURIComponent(handle)}`);
       if (!resp.ok) {
-        view.innerHTML = `<div class="card"><h2>Store @${esc(handle)} not found</h2><button class="btn" onclick="navigate('/')">Back to ProofMarket</button></div>`;
+        view.innerHTML = `<div class="card"><h2>Store @${esc(handle)} not found</h2><div><button class="btn" onclick="navigate('/')">← Back to Markets</button></div></div>`;
         return;
       }
       const { store } = await resp.json();
-      const accent = store.theme?.accentColor || "#10b981";
       view.innerHTML = `
-        <div style="margin-bottom:14px;"><button class="btn" onclick="navigate('/')">← Back to Stores</button></div>
-        <div class="card" style="border-top:4px solid ${esc(accent)};margin-bottom:18px;">
-          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center;">
-            <div>
-              <h2 style="font-size:1.55rem;">${esc(store.displayName)} <span class="muted mono">@${esc(store.handle)}</span></h2>
-              <p class="muted">${esc(store.tagline)}</p>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <span class="pill pill-green">${esc(store.veritasSeal?.sealBadge)}</span>
-              <span class="pill">${esc(store.vertical)}</span>
-            </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-ghost" onclick="navigate('/')">← Markets</button>
+            <span style="font-weight:700;font-size:17px;">${esc(store.displayName)}</span>
+            <span class="dim mono">@${esc(store.handle)}</span>
+            <span class="pill pill-green">${esc(store.veritasSeal?.sealBadge || "VERITAS Verified")}</span>
+            <span class="pill mono">${esc(store.vertical)}</span>
           </div>
-          <div class="codebox mono">
-MCP Endpoint : POST ${esc(store.channels.mcpEndpoint)}
-A2A Endpoint : POST ${esc(store.channels.a2aEndpoint)}
-Agent Card   : GET  ${esc(store.channels.agentCardUrl)}
-Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9%)
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-ghost mono" onclick="copyText('${esc(store.channels.mcpEndpoint)}', this)">Copy MCP Endpoint</button>
+            <button class="btn btn-sm btn-ghost mono" onclick="copyText('${esc(store.channels.a2aEndpoint)}', this)">Copy A2A</button>
+            ${store.handle === "quantgap" ? `<a class="btn btn-sm btn-ghost" href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">GitHub 15y Backtest ↗</a>` : ""}
           </div>
-          ${
-            store.handle === "quantgap"
-              ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                  <button class="btn" style="background:linear-gradient(135deg,#f59e0b,#ef4444);color:#0b1120;border:none;font-weight:700;box-shadow:0 0 18px rgba(245,158,11,0.35);" onclick="loadQuantGapBlindRadar('ALL')">⚡ ¡GAP DETECTADO! — 4 Grandes Océanos (GRATIS)</button>
-                  <button class="btn" style="border-color:#a855f7;color:#d8b4fe;" onclick="loadQuantGapBlindRadar('OCEAN_CRYPTO')">🌊 Océano 1 · Crypto &amp; Derivados</button>
-                  <button class="btn" style="border-color:#10b981;color:#6ee7b7;" onclick="loadQuantGapBlindRadar('OCEAN_ENERGY')">🛢️ Océano 2 · Energía Física</button>
-                  <button class="btn" style="border-color:#38bdf8;color:#7dd3fc;" onclick="loadQuantGapBlindRadar('OCEAN_INSIDERS')">🏛️ Océano 3 · Insiders SEC</button>
-                  <button class="btn" style="border-color:#f59e0b;color:#fcd34d;" onclick="loadQuantGapBlindRadar('OCEAN_MACRO')">💵 Océano 4 · Macro &amp; Bonos</button>
-                  <button class="btn" style="border-color:#94a3b8;color:#e2e8f0;" onclick="loadQuantGapHallOfProof()">🏛️ Museo de Gaps (24h · 21d · 30d · 45d)</button>
-                  <button class="btn btn-primary" onclick="loadQuantGapFreePulse()">Physical Macro Pulse (FREE)</button>
-                  <a class="btn" href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">GitHub 15y Backtest</a>
-                </div>
-                <div id="quantgapRadarBox"></div>
-                <div id="quantgapMuseumBox"></div>
-                <div id="quantgapPulseBox"></div>`
-              : ""
-          }
         </div>
 
-        <h3 style="margin-bottom:12px;">Verified Products (${store.products.length})</h3>
-        <div class="grid" style="margin-bottom:24px;">
-          ${store.products
-            .map(
-              (p) => `
-            <div class="card">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <span class="pill ${p.integrity.intact ? "pill-green" : "pill-red"}">${esc(p.integrity.status)}</span>
-                <span class="pill">${p.priceUsdc} USDC</span>
+        <div class="panel" style="margin-bottom:16px;">
+          <div class="panel-body" style="padding:12px 16px;">
+            <div class="muted" style="margin-bottom:6px;">${esc(store.tagline)}</div>
+            <details>
+              <summary class="mono">Agent Endpoints &amp; Payout Wallet (MCP / A2A / Agent Card)</summary>
+              <div class="codebox mono" style="margin-top:6px;">MCP Endpoint : POST ${esc(store.channels.mcpEndpoint)}
+A2A Endpoint : POST ${esc(store.channels.a2aEndpoint)}
+Agent Card   : GET  ${esc(store.channels.agentCardUrl)}
+Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9%)</div>
+            </details>
+          </div>
+        </div>
+
+        ${
+          store.handle === "quantgap"
+            ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+                <button class="btn btn-primary btn-sm" onclick="loadQuantGapBlindRadar('ALL')">All 4 Oceans (Live)</button>
+                <button class="btn btn-sm" onclick="loadQuantGapBlindRadar('OCEAN_CRYPTO')">Ocean 1 · Crypto</button>
+                <button class="btn btn-sm" onclick="loadQuantGapBlindRadar('OCEAN_ENERGY')">Ocean 2 · Energy &amp; CFTC</button>
+                <button class="btn btn-sm" onclick="loadQuantGapBlindRadar('OCEAN_INSIDERS')">Ocean 3 · SEC Insiders</button>
+                <button class="btn btn-sm" onclick="loadQuantGapBlindRadar('OCEAN_MACRO')">Ocean 4 · Macro Treasuries</button>
+                <button class="btn btn-sm btn-ghost" onclick="loadQuantGapHallOfProof()">Hall of Proof (SHA-256)</button>
+                <button class="btn btn-sm btn-ghost" onclick="loadQuantGapFreePulse()">Free Macro Pulse</button>
               </div>
-              <h4>${esc(p.title)}</h4>
-              <p class="muted">${esc(p.description)}</p>
-              <div class="muted mono">SHA-256: ${esc(p.integrity.currentSha256.slice(0, 20))}...</div>
-              <div style="margin-top:auto;padding-top:8px;">
-                <button class="btn btn-primary" onclick="requestQuote('${esc(store.handle)}','${esc(p.id)}')">Get x402 / Escrow Quote</button>
-              </div>
-            </div>`
-            )
-            .join("")}
+              <div id="quantgapRadarBox" style="margin-bottom:16px;"></div>
+              <div id="quantgapMuseumBox" style="margin-bottom:16px;"></div>
+              <div id="quantgapPulseBox" style="margin-bottom:16px;"></div>`
+            : ""
+        }
+
+        <div class="panel" style="margin-bottom:16px;">
+          <div class="panel-head">
+            <div class="panel-title">Verified Products (${store.products.length})</div>
+            <span class="dim mono">Live SHA-256 anti-drift enforced on every quote</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Integrity</th>
+                  <th>SHA-256</th>
+                  <th style="text-align:right;">Price</th>
+                  <th style="text-align:right;">Checkout</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${store.products
+                  .map(
+                    (p) => `<tr>
+                      <td>
+                        <div style="font-weight:600;">${esc(p.title)}</div>
+                        <div class="dim" style="max-width:460px;">${esc(p.description)}</div>
+                      </td>
+                      <td><span class="pill ${p.integrity.intact ? "pill-green" : "pill-red"} mono">${p.integrity.intact ? "INTACT" : "DRIFT"}</span></td>
+                      <td class="mono dim">${esc(p.integrity.currentSha256.slice(0, 14))}...</td>
+                      <td class="mono" style="text-align:right;font-weight:700;">${p.priceUsdc === 0 ? "FREE" : `$${Number(p.priceUsdc).toFixed(2)} USDC`}</td>
+                      <td style="text-align:right;white-space:nowrap;">
+                        <button class="btn btn-sm btn-primary" onclick="requestQuote('${esc(store.handle)}','${esc(p.id)}')">${p.priceUsdc === 0 ? "Install Info" : "Buy / Quote"}</button>
+                      </td>
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div id="quoteBox"></div>
 
-        <div class="card">
-          <h3>Cryptographically Verified Reviews (${store.verifiedReviews.length})</h3>
-          <p class="muted">Only buyers with a valid Ed25519-signed VERITAS-8183 A2A Notary Acta can leave reviews here.</p>
-          ${
-            store.verifiedReviews.length === 0
-              ? `<div class="muted">No verified reviews yet. Complete an A2A notarized deal via VERITAS-8183 to post the first cryptographic review.</div>`
-              : store.verifiedReviews
-                  .map(
-                    (r) => `<div class="status-box">
-                      <b>${"★".repeat(r.ratingOutOf5)}</b> by <span class="mono">${esc(r.buyerId)}</span> · Acta <span class="mono">${esc(r.actaId)}</span>
-                      <div class="muted">${esc(r.comment)}</div>
-                    </div>`
-                  )
-                  .join("")
-          }
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Ed25519 Verified Reviews (${store.verifiedReviews.length})</div>
+            <span class="dim">Only buyers holding a valid VERITAS-8183 A2A Notary Acta can post</span>
+          </div>
+          <div class="panel-body">
+            ${
+              store.verifiedReviews.length === 0
+                ? `<div class="muted">No verified reviews yet. Complete an A2A notarized deal via VERITAS-8183 to publish the first cryptographic review.</div>`
+                : store.verifiedReviews
+                    .map(
+                      (r) => `<div class="status-box" style="margin-top:0;margin-bottom:8px;">
+                        <b>${"★".repeat(r.ratingOutOf5)}</b> <span class="mono dim">${esc(r.buyerId)} · Acta ${esc(r.actaId)}</span>
+                        <div class="muted" style="margin-top:4px;">${esc(r.comment)}</div>
+                      </div>`
+                    )
+                    .join("")
+            }
+          </div>
         </div>
       `;
       if (store.handle === "quantgap") {
@@ -489,7 +986,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       const box = document.getElementById("quantgapRadarBox");
       if (!box) return;
       const oc = String(filterOcean || "ALL").toUpperCase();
-      box.innerHTML = `<div class="status-box muted">⚡ Scanning the 4 Great Oceans (${esc(oc)}): 🌊 Crypto · 🛢️ Physical Energy + CFTC Quant Funds · 🏛️ SEC Insiders · 💵 Macro Treasuries...</div>`;
+      box.innerHTML = `<div class="panel"><div class="panel-body muted">Scanning live 4-Ocean feed (${esc(oc)})...</div></div>`;
       try {
         const params = new URLSearchParams();
         if (oc && oc !== "ALL") params.set("ocean", oc);
@@ -503,67 +1000,82 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         const sigs = Array.isArray(d.blindSignals) ? d.blindSignals : [];
         const defaultUnlockProd =
           sigs.length === 1 && sigs[0].unlockProductId ? sigs[0].unlockProductId : "quantgap-physical-macro-snapshot";
-        box.innerHTML = `<div class="status-box" style="margin-top:10px;border:1px solid rgba(245,158,11,0.7);background:rgba(245,158,11,0.06);">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <span class="pill pill-amber" style="font-weight:700;">${esc(d.statusBadge)}</span>
-            <span class="pill">Ocean: ${esc(d.filterOcean || oc)} · TTL: ${esc(d.gapWindowTtlSeconds)}s · Severity: ${esc(d.highestSeverity)}</span>
-          </div>
-          <div class="muted" style="margin-bottom:10px;">${esc(d.ephemeralNotice)}</div>
-          ${sigs
-            .map(
-              (s) => `<div class="card" style="margin-bottom:8px;padding:10px;border-left:4px solid ${esc(s.accentColor || "#f59e0b")};">
-                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                    <span class="pill" style="border-color:${esc(s.accentColor || "#f59e0b")};color:${esc(s.accentColor || "#f59e0b")};font-weight:700;">${esc(s.oceanLabel || s.ocean)}</span>
-                  </div>
-                  <span class="pill ${s.severity === "HIGH" ? "pill-red" : "pill-amber"}">${esc(s.severity)}</span>
+
+        const oceanColorMap = {
+          OCEAN_CRYPTO: "#22c55e",
+          OCEAN_ENERGY: "#eab308",
+          OCEAN_INSIDERS: "#60a5fa",
+          OCEAN_MACRO: "#a78bfa",
+        };
+
+        box.innerHTML = `
+          <div class="panel">
+            <div class="panel-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="pill pill-green mono">LIVE BLIND GAP RADAR</span>
+                <span class="panel-title">${esc(d.statusBadge || "Active Asymmetric Signals")}</span>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <span class="dim mono">Ocean: ${esc(d.filterOcean || oc)} · TTL: ${esc(d.gapWindowTtlSeconds)}s · Severity: ${esc(d.highestSeverity)}</span>
+                <button class="btn btn-sm btn-ghost" onclick="loadQuantGapBlindRadar('${esc(oc)}')">Refresh</button>
+              </div>
+            </div>
+            <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="ocean-grid">
+                ${sigs
+                  .map((s) => {
+                    const topBorder = oceanColorMap[s.ocean] || s.accentColor || "#22c55e";
+                    return `<div class="ocean-card" style="border-top-color:${esc(topBorder)};" onclick="${s.unlockProductId ? `requestQuote('quantgap','${esc(s.unlockProductId)}')` : ""}">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                        <span class="dim mono" style="font-weight:700;color:${esc(topBorder)};">${esc(s.oceanLabel || s.ocean)}</span>
+                        <span class="pill ${s.severity === "HIGH" ? "pill-red" : "pill-amber"} mono">${esc(s.severity)}</span>
+                      </div>
+                      <div style="font-size:13px;font-weight:600;color:var(--text);line-height:1.4;">${esc(s.realMagnitudePreview)}</div>
+                      <div class="dim mono" style="margin-top:auto;padding-top:6px;display:flex;justify-content:space-between;align-items:center;">
+                        <span>[IDENTITY SEALED]</span>
+                        ${s.unlockProductId ? `<span style="color:var(--green);font-weight:700;">Unlock $0.05 →</span>` : ""}
+                      </div>
+                    </div>`;
+                  })
+                  .join("")}
+              </div>
+
+              <!-- Clean Inline 1-Click Base USDC Execution Bar -->
+              <div style="background:var(--surface-deep);border:1px solid var(--border-strong);border-radius:6px;padding:13px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                  <span style="font-weight:700;font-size:13px;">Instant Base Mainnet USDC Checkout (x402 · Zero KYC)</span>
+                  <span class="dim mono">MetaMask · Coinbase Wallet · Rabby · Auto-switches to Chain 8453</span>
                 </div>
-                <div style="font-size:0.95rem;margin-bottom:6px;"><b>Real Magnitude:</b> ${esc(s.realMagnitudePreview)}</div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <span class="pill">🔒 Asset / Contract: LOCKED</span>
-                    <span class="pill">🔒 Direction (Long/Short): LOCKED</span>
-                    <span class="pill">🔒 Exact Prices / Insiders: LOCKED</span>
-                  </div>
-                  ${s.unlockProductId ? `<button class="btn" style="font-size:0.78rem;" onclick="requestQuote('quantgap','${esc(s.unlockProductId)}')">🔓 Unlock This Ocean ($0.05)</button>` : ""}
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <select id="gapUnlockProduct" class="input" style="max-width:240px;">
+                    <option value="quantgap-physical-macro-snapshot" ${defaultUnlockProd === "quantgap-physical-macro-snapshot" ? "selected" : ""}>All 4 Oceans Master</option>
+                    <option value="quantgap-ocean-crypto" ${defaultUnlockProd === "quantgap-ocean-crypto" ? "selected" : ""}>Ocean 1 · Crypto No-KYC</option>
+                    <option value="quantgap-ocean-energy" ${defaultUnlockProd === "quantgap-ocean-energy" ? "selected" : ""}>Ocean 2 · Energy &amp; CFTC</option>
+                    <option value="quantgap-ocean-insiders" ${defaultUnlockProd === "quantgap-ocean-insiders" ? "selected" : ""}>Ocean 3 · SEC Insiders</option>
+                    <option value="quantgap-ocean-macro" ${defaultUnlockProd === "quantgap-ocean-macro" ? "selected" : ""}>Ocean 4 · Macro Treasuries</option>
+                  </select>
+                  <button class="btn btn-primary" onclick="payQuantGapSelectedWithWallet('SINGLE_CALL')">Pay $0.05 (1 Gap)</button>
+                  <button class="btn" onclick="payQuantGapSelectedWithWallet('PASS_PACK_5')">Pay $0.15 (5-Gap · 24h)</button>
+                  <button class="btn" onclick="payQuantGapSelectedWithWallet('PASS_24H')">Pay $0.30 (25-Gap · 24h)</button>
+                  <button class="btn btn-ghost" onclick="requestQuote('quantgap', document.getElementById('gapUnlockProduct')?.value || '${esc(defaultUnlockProd)}')">Mobile / Agent Quote</button>
                 </div>
-              </div>`
-            )
-            .join("")}
-          <div style="margin-top:12px;padding:12px;border-radius:10px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.06);">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-              <strong>💳 1-Click Crypto Checkout (Base Mainnet USDC · MetaMask / Coinbase / Rabby)</strong>
-              <span class="muted" style="font-size:0.78rem;">Auto-switches to Base &amp; unlocks in ~3s — no copy/pasting txHash</span>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-              <select id="gapUnlockProduct" class="input" style="max-width:250px;">
-                <option value="quantgap-physical-macro-snapshot" ${defaultUnlockProd === "quantgap-physical-macro-snapshot" ? "selected" : ""}>All 4 Great Oceans Master</option>
-                <option value="quantgap-ocean-crypto" ${defaultUnlockProd === "quantgap-ocean-crypto" ? "selected" : ""}>🌊 Ocean 1 · Crypto</option>
-                <option value="quantgap-ocean-energy" ${defaultUnlockProd === "quantgap-ocean-energy" ? "selected" : ""}>🛢️ Ocean 2 · Energy</option>
-                <option value="quantgap-ocean-insiders" ${defaultUnlockProd === "quantgap-ocean-insiders" ? "selected" : ""}>🏛️ Ocean 3 · Insiders</option>
-                <option value="quantgap-ocean-macro" ${defaultUnlockProd === "quantgap-ocean-macro" ? "selected" : ""}>💵 Ocean 4 · Macro</option>
-              </select>
-              <button class="btn btn-primary" onclick="payQuantGapSelectedWithWallet('SINGLE_CALL')">💳 Pay $0.05 (1 Gap)</button>
-              <button class="btn" style="border-color:#38bdf8;color:#7dd3fc;font-weight:700;" onclick="payQuantGapSelectedWithWallet('PASS_PACK_5')">🔑 Pay $0.15 (5-Gap Key · 24h)</button>
-              <button class="btn" style="border-color:#f59e0b;color:#fcd34d;font-weight:700;" onclick="payQuantGapSelectedWithWallet('PASS_24H')">⚡ Pay $0.30 (25-Gap Key · 24h)</button>
-              <button class="btn" onclick="loadQuantGapBlindRadar('${esc(oc)}')">🔄 Next 30s Gap</button>
-            </div>
-            ${renderSavedPassShortcut("quantgap", "gapUnlockOutput")}
-            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:220px;" placeholder="Or paste manual Base USDC txHash (0x...) / unique pm_pass_* key..." />
-              <button class="btn" onclick="redeemQuantGapKeyOrTx()">Verify Manual txHash / Key</button>
-              <button class="btn" onclick="requestQuote('quantgap', document.getElementById('gapUnlockProduct')?.value || '${esc(defaultUnlockProd)}')">📱 Mobile / x402 Quote</button>
+                ${renderSavedPassShortcut("quantgap", "gapUnlockOutput")}
+                <details style="margin-top:8px;">
+                  <summary>Already paid manually or have a pm_pass_* key?</summary>
+                  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+                    <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:220px;" placeholder="Paste Base Mainnet txHash (0x...) or unique pm_pass_* key..." />
+                    <button class="btn" onclick="redeemQuantGapKeyOrTx()">Verify &amp; Unlock</button>
+                  </div>
+                </details>
+              </div>
+              <div id="gapUnlockOutput"></div>
             </div>
           </div>
-          <div id="gapUnlockOutput"></div>
-        </div>`;
+        `;
       } catch (err) {
         box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
       }
     }
-
-    const BASE_CHAIN_ID_HEX = "0x2105";
-    const BASE_USDC_CONTRACT = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
     function encodeErc20TransferCalldata(toAddress, microUnits) {
       const cleanAddr = String(toAddress || "").trim().toLowerCase().replace(/^0x/, "");
@@ -585,24 +1097,22 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         if (key && key.startsWith("pm_pass_")) {
           localStorage.setItem(`proofmarket_pass_${String(handle || "").toLowerCase()}`, key);
         }
-      } catch {
-        /* ignore storage quota errors */
-      }
+      } catch {}
     }
 
-    function renderSavedPassShortcut(handle, outputElId) {
+    function renderSavedPassShortcut(handle, outputElId, fallbackProductId = "quantgap-physical-macro-snapshot") {
       const saved = getSavedPassKey(handle);
       if (!saved) return "";
-      return `<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <span class="pill pill-green">🔑 Active Key Saved: ${esc(saved.slice(0, 18))}...</span>
-        <button class="btn btn-primary" style="font-size:0.8rem;" onclick="redeemSavedPassNow('${esc(handle)}','${esc(outputElId)}')">🔓 Unlock Instantly With My Saved Key (0 Gas)</button>
-        <button class="btn" style="font-size:0.78rem;" onclick="copyText('${esc(saved)}', this)">Copy Key</button>
+      return `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 10px;border-radius:6px;background:var(--green-dim);border:1px solid var(--green-border);">
+        <span class="mono" style="font-size:11.5px;color:#4ade80;">Saved Key: ${esc(saved.slice(0, 18))}...</span>
+        <button class="btn btn-sm btn-primary" onclick="redeemSavedPassNow('${esc(handle)}','${esc(outputElId)}','${esc(fallbackProductId)}')">Unlock (0 Gas)</button>
+        <button class="btn btn-sm btn-ghost" onclick="copyText('${esc(saved)}', this)">Copy</button>
       </div>`;
     }
 
-    async function redeemSavedPassNow(handle, outputElId) {
+    async function redeemSavedPassNow(handle, outputElId, fallbackProductId = "quantgap-physical-macro-snapshot") {
       const saved = getSavedPassKey(handle);
-      const prodId = document.getElementById("gapUnlockProduct")?.value || "quantgap-physical-macro-snapshot";
+      const prodId = document.getElementById("gapUnlockProduct")?.value || fallbackProductId;
       if (!saved) return;
       const out = document.getElementById(outputElId);
       if (out) out.innerHTML = `<div class="status-box muted">Unlocking live snapshot with your saved pm_pass_* key...</div>`;
@@ -626,11 +1136,11 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         savePassKey(handle, data.issuedAccessPass.accessPassKey);
       }
       const passBanner = data?.issuedAccessPass?.accessPassKey
-        ? `<div class="status-box" style="margin-top:8px;border:1px solid #10b981;background:rgba(16,185,129,0.12);">
-            <b>🎉 Unique Access Key Issued (${esc(data.issuedAccessPass.tier)} · ${esc(data.issuedAccessPass.remainingCalls)}/${esc(data.issuedAccessPass.maxCalls)} unlocks left · expires ${esc(data.issuedAccessPass.expiresAt)}):</b>
+        ? `<div class="status-box" style="border-color:var(--green-border);background:var(--green-dim);">
+            <b style="color:#4ade80;">Access Key Issued (${esc(data.issuedAccessPass.tier)} · ${esc(data.issuedAccessPass.remainingCalls)}/${esc(data.issuedAccessPass.maxCalls)} unlocks left)</b>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">
-              <code class="mono" style="font-size:0.9rem;">${esc(data.issuedAccessPass.accessPassKey)}</code>
-              <button class="btn btn-primary" onclick="copyText('${esc(data.issuedAccessPass.accessPassKey)}', this)">Copy Key</button>
+              <code class="mono" style="font-size:12.5px;">${esc(data.issuedAccessPass.accessPassKey)}</code>
+              <button class="btn btn-sm btn-primary" onclick="copyText('${esc(data.issuedAccessPass.accessPassKey)}', this)">Copy Key</button>
             </div>
           </div>`
         : "";
@@ -640,7 +1150,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
     async function payWithCryptoWallet({ handle, productId, tier = "SINGLE_CALL", outputElId = "quoteBox" }) {
       const out = document.getElementById(outputElId);
       if (!out) return;
-      out.innerHTML = `<div class="status-box muted">Fetching Base Mainnet x402 checkout quote for <b>${esc(productId)}</b> (${esc(tier)})...</div>`;
+      out.innerHTML = `<div class="status-box muted">Fetching Base Mainnet x402 quote for <span class="mono">${esc(productId)}</span> (${esc(tier)})...</div>`;
       try {
         const quoteResp = await fetch("/api/checkout/quote", {
           method: "POST",
@@ -660,27 +1170,27 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
 
         const eth = window.ethereum;
         if (!eth) {
-          out.innerHTML = `<div class="status-box" style="margin-top:8px;border-color:rgba(245,158,11,0.6);">
-            <div style="margin-bottom:8px;"><span class="pill pill-amber">NO BROWSER WALLET DETECTED</span> Install <b>Coinbase Wallet</b>, <b>MetaMask</b> or <b>Rabby</b>, or pay from your phone:</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-              <a class="btn btn-primary" href="${esc(eip681Uri)}">📱 Open Mobile Wallet ($${esc(priceUsdc)} Base USDC)</a>
-              <button class="btn" onclick="copyText('${esc(payTo)}', this)">Copy Base Address</button>
-              <a class="btn" href="https://www.coinbase.com/wallet" target="_blank" rel="noopener">Get Coinbase Wallet</a>
-              <a class="btn" href="https://metamask.io/download/" target="_blank" rel="noopener">Get MetaMask</a>
+          out.innerHTML = `<div class="status-box" style="border-color:var(--amber-border);">
+            <div style="margin-bottom:8px;"><span class="pill pill-amber">NO BROWSER WALLET DETECTED</span> Connect <b>Coinbase Wallet</b>, <b>MetaMask</b> or <b>Rabby</b>, or pay from mobile:</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              <a class="btn btn-sm btn-primary" href="${esc(eip681Uri)}">Open Mobile Wallet ($${esc(priceUsdc)} USDC)</a>
+              <button class="btn btn-sm" onclick="copyText('${esc(payTo)}', this)">Copy Base Address</button>
+              <a class="btn btn-sm btn-ghost" href="https://www.coinbase.com/wallet" target="_blank" rel="noopener">Coinbase Wallet</a>
+              <a class="btn btn-sm btn-ghost" href="https://metamask.io/download/" target="_blank" rel="noopener">MetaMask</a>
             </div>
-            <div class="muted mono" style="font-size:0.8rem;">Send exactly <b>${esc(priceUsdc)} USDC</b> on <b>Base Mainnet (Chain 8453)</b> to <code>${esc(payTo)}</code>, then paste your txHash above.</div>
+            <div class="dim mono">Send ${esc(priceUsdc)} USDC on Base Mainnet (8453) to ${esc(payTo)}.</div>
           </div>`;
           return;
         }
 
-        out.innerHTML = `<div class="status-box muted">1/4 Connecting wallet (approve popup in MetaMask / Coinbase Wallet / Rabby)...</div>`;
+        out.innerHTML = `<div class="status-box muted">1/4 Connecting wallet...</div>`;
         const accounts = await eth.request({ method: "eth_requestAccounts" });
         const from = accounts?.[0];
         if (!from) throw new Error("No wallet account connected.");
 
         const currentChain = String(await eth.request({ method: "eth_chainId" }) || "").toLowerCase();
         if (currentChain !== BASE_CHAIN_ID_HEX) {
-          out.innerHTML = `<div class="status-box muted">2/4 Switching wallet network to <b>Base Mainnet (Chain ID 8453)</b>...</div>`;
+          out.innerHTML = `<div class="status-box muted">2/4 Switching network to <b>Base Mainnet (8453)</b>...</div>`;
           try {
             await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE_CHAIN_ID_HEX }] });
           } catch (switchErr) {
@@ -703,18 +1213,17 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           }
         }
 
-        out.innerHTML = `<div class="status-box muted">3/4 Confirm transfer of <b>$${esc(priceUsdc)} USDC</b> (${esc(tier)}) on Base Mainnet in your wallet...</div>`;
+        out.innerHTML = `<div class="status-box muted">3/4 Confirm transfer of <b>$${esc(priceUsdc)} USDC</b> (${esc(tier)}) on Base Mainnet...</div>`;
         const dataHex = chosen.extra?.transferCalldata || encodeErc20TransferCalldata(payTo, microUnits);
         const txHash = await eth.request({
           method: "eth_sendTransaction",
           params: [{ from, to: BASE_USDC_CONTRACT, value: "0x0", data: dataHex }],
         });
 
-        out.innerHTML = `<div class="status-box muted">4/4 Payment sent! Waiting for Base Mainnet confirmation (~2–4s)... <a href="https://basescan.org/tx/${esc(txHash)}" target="_blank" rel="noopener" class="mono">${esc(txHash.slice(0, 18))}...</a></div>`;
+        out.innerHTML = `<div class="status-box muted">4/4 Broadcasted! Confirming on Base (~2–4s)... <a href="https://basescan.org/tx/${esc(txHash)}" target="_blank" rel="noopener" class="mono">${esc(txHash.slice(0, 18))}...</a></div>`;
         const inputEl = document.getElementById("gapUnlockInput");
         if (inputEl) inputEl.value = txHash;
 
-        // Poll /api/x402/fulfill until Base confirms the receipt (up to ~25s)
         let lastResp = null;
         for (let attempt = 1; attempt <= 10; attempt++) {
           await new Promise((r) => setTimeout(r, attempt === 1 ? 2500 : 2200));
@@ -728,13 +1237,11 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
             renderFulfillmentResult(out, handle, lastResp);
             return;
           }
-          if (lastResp?.error !== "TX_NOT_FOUND_OR_PENDING") {
-            break;
-          }
+          if (lastResp?.error !== "TX_NOT_FOUND_OR_PENDING") break;
         }
         renderFulfillmentResult(out, handle, lastResp || { ok: false, error: "CONFIRMATION_TIMEOUT", txHash });
       } catch (err) {
-        out.innerHTML = `<div class="status-box" style="margin-top:8px;"><span class="pill pill-red">WALLET CHECKOUT CANCELLED / ERROR</span> ${esc(err?.message || String(err))}</div>`;
+        out.innerHTML = `<div class="status-box"><span class="pill pill-red">WALLET CHECKOUT CANCELLED</span> ${esc(err?.message || String(err))}</div>`;
       }
     }
 
@@ -743,9 +1250,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       if (!out) return;
       const eth = window.ethereum;
       if (!eth) {
-        out.innerHTML = `<div class="status-box" style="margin-top:8px;border-color:rgba(245,158,11,0.6);">
-          <span class="pill pill-amber">NO BROWSER WALLET DETECTED</span> Install <b>Coinbase Wallet</b>, <b>MetaMask</b>, or <b>Rabby</b> to execute 2-step Base Mainnet ERC-8183 Escrow, or call <code>POST /api/escrow/prepare</code> from your AI agent.
-        </div>`;
+        out.innerHTML = `<div class="status-box" style="border-color:var(--amber-border);"><span class="pill pill-amber">NO BROWSER WALLET</span> Install MetaMask/Coinbase Wallet/Rabby or call <code>POST /api/escrow/prepare</code>.</div>`;
         return;
       }
       try {
@@ -756,7 +1261,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
 
         const currentChain = String(await eth.request({ method: "eth_chainId" }) || "").toLowerCase();
         if (currentChain !== BASE_CHAIN_ID_HEX) {
-          out.innerHTML = `<div class="status-box muted">2/5 Switching wallet network to <b>Base Mainnet (Chain ID 8453)</b>...</div>`;
+          out.innerHTML = `<div class="status-box muted">2/5 Switching wallet to Base Mainnet (8453)...</div>`;
           try {
             await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BASE_CHAIN_ID_HEX }] });
           } catch (switchErr) {
@@ -790,26 +1295,26 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           return;
         }
         const [tx1, tx2] = plan.transactions || [];
-        out.innerHTML = `<div class="status-box muted">3/5 Confirm <b>Step 1/2: USDC Approve ($${esc(plan.amountUsdc)} USDC)</b> to TrustGateEscrow8183...</div>`;
+        out.innerHTML = `<div class="status-box muted">3/5 Confirm Step 1/2: USDC Approve ($${esc(plan.amountUsdc)} USDC) to TrustGateEscrow8183...</div>`;
         const approveTxHash = await eth.request({
           method: "eth_sendTransaction",
           params: [{ from, to: tx1.to, value: "0x0", data: tx1.data }],
         });
 
-        out.innerHTML = `<div class="status-box muted">Waiting for USDC Approve confirmation on Base (~2–4s)... <a href="https://basescan.org/tx/${esc(approveTxHash)}" target="_blank" rel="noopener" class="mono">${esc(approveTxHash.slice(0, 18))}...</a></div>`;
+        out.innerHTML = `<div class="status-box muted">Waiting for Approve receipt on Base... <a href="https://basescan.org/tx/${esc(approveTxHash)}" target="_blank" rel="noopener" class="mono">${esc(approveTxHash.slice(0, 18))}...</a></div>`;
         for (let i = 0; i < 12; i++) {
           await new Promise((r) => setTimeout(r, 2000));
           const rcpt = await eth.request({ method: "eth_getTransactionReceipt", params: [approveTxHash] }).catch(() => null);
           if (rcpt && String(rcpt.status || "").toLowerCase() === "0x1") break;
         }
 
-        out.innerHTML = `<div class="status-box muted">4/5 Confirm <b>Step 2/2: Lock $${esc(plan.amountUsdc)} USDC in ERC-8183 Escrow</b> (Job <code>${esc(plan.jobId.slice(0, 14))}...</code>)...</div>`;
+        out.innerHTML = `<div class="status-box muted">4/5 Confirm Step 2/2: Lock $${esc(plan.amountUsdc)} USDC in ERC-8183 Escrow (Job ${esc(plan.jobId.slice(0, 14))}...)...</div>`;
         const fundTxHash = await eth.request({
           method: "eth_sendTransaction",
           params: [{ from, to: tx2.to, value: "0x0", data: tx2.data }],
         });
 
-        out.innerHTML = `<div class="status-box muted">5/5 Verifying Base Mainnet <code>JobFunded</code> event... <a href="https://basescan.org/tx/${esc(fundTxHash)}" target="_blank" rel="noopener" class="mono">${esc(fundTxHash.slice(0, 18))}...</a></div>`;
+        out.innerHTML = `<div class="status-box muted">5/5 Verifying Base Mainnet JobFunded event... <a href="https://basescan.org/tx/${esc(fundTxHash)}" target="_blank" rel="noopener" class="mono">${esc(fundTxHash.slice(0, 18))}...</a></div>`;
         let verified = null;
         for (let attempt = 1; attempt <= 10; attempt++) {
           await new Promise((r) => setTimeout(r, attempt === 1 ? 2500 : 2200));
@@ -822,12 +1327,12 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           if (vResp.ok && verified.ok) break;
           if (verified?.error !== "TX_NOT_FOUND_OR_PENDING") break;
         }
-        out.innerHTML = `<div class="status-box" style="margin-top:8px;border:1px solid ${verified?.ok ? "#10b981" : "#f59e0b"};">
-          <b>${verified?.ok ? "🛡️ ERC-8183 Escrow Funded & Verified On-Chain" : "⚠️ ERC-8183 Escrow Verification Pending"}</b>
-          <div class="codebox mono" style="margin-top:6px;max-height:300px;overflow:auto;">${esc(JSON.stringify(verified || { fundTxHash, jobId: plan.jobId }, null, 2))}</div>
+        out.innerHTML = `<div class="status-box" style="border-color:${verified?.ok ? "var(--green-border)" : "var(--amber-border)"};">
+          <b>${verified?.ok ? "ERC-8183 Escrow Funded & Verified On-Chain" : "ERC-8183 Verification Pending"}</b>
+          <div class="codebox mono" style="margin-top:6px;max-height:280px;overflow:auto;">${esc(JSON.stringify(verified || { fundTxHash, jobId: plan.jobId }, null, 2))}</div>
         </div>`;
       } catch (err) {
-        out.innerHTML = `<div class="status-box" style="margin-top:8px;"><span class="pill pill-red">ERC-8183 ESCROW CANCELLED / ERROR</span> ${esc(err?.message || String(err))}</div>`;
+        out.innerHTML = `<div class="status-box"><span class="pill pill-red">ERC-8183 ERROR</span> ${esc(err?.message || String(err))}</div>`;
       }
     }
 
@@ -836,7 +1341,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       const val = (document.getElementById("gapUnlockInput")?.value || "").trim();
       const prodId = document.getElementById("gapUnlockProduct")?.value || "quantgap-physical-macro-snapshot";
       if (!val || !out) return;
-      out.innerHTML = `<div class="status-box muted">Verifying Base Mainnet USDC receipt / unique pm_pass_* key...</div>`;
+      out.innerHTML = `<div class="status-box muted">Verifying Base Mainnet USDC receipt / pm_pass_* key...</div>`;
       const payload = {
         handle: "quantgap",
         productId: prodId,
@@ -858,7 +1363,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
     async function loadQuantGapHallOfProof(isAutoLoad = false) {
       const box = document.getElementById("quantgapMuseumBox");
       if (!box) return;
-      box.innerHTML = `<div class="status-box muted">🏛️ Loading Horizon-Aware Commit-Reveal Hall of Proof (SHA-256 sealed vault)...</div>`;
+      box.innerHTML = `<div class="panel"><div class="panel-body muted">Loading Commit-Reveal Hall of Proof (SHA-256 encrypted archive)...</div></div>`;
       try {
         const q = isAutoLoad ? "?limit=24&autoload=1" : "?limit=24";
         const d = await fetch(`/api/quantgap/hall-of-proof${q}`).then((r) => r.json());
@@ -869,54 +1374,76 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         const revealed = Array.isArray(d.revealedGaps) ? d.revealedGaps : [];
         const sealed = Array.isArray(d.sealedInVault) ? d.sealedInVault : [];
         const sched = Array.isArray(d.horizonRevealSchedule) ? d.horizonRevealSchedule : [];
-        box.innerHTML = `<div class="status-box" style="margin-top:10px;border:1px solid rgba(148,163,184,0.55);background:rgba(15,23,42,0.55);">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <span class="pill pill-green" style="font-weight:700;">🏛️ HALL OF PROOF · REVELACIÓN POR TEMPORALIDAD</span>
-            <span class="pill">Revelados Gratis (Expirados): ${esc(d.stats?.revealedFreeCount ?? 0)} · Sellados (Alfa Vivo): ${esc(d.stats?.sealedLiveProtectedCount ?? 0)}</span>
+        box.innerHTML = `
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Commit-Reveal Hall of Proof (SHA-256 Archive)</div>
+                <div class="dim">${esc(d.cryptographicGuarantee || "")}</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <span class="pill pill-green mono">Revealed Free: ${esc(d.stats?.revealedFreeCount ?? 0)}</span>
+                <span class="pill pill-amber mono">Sealed Live: ${esc(d.stats?.sealedLiveProtectedCount ?? 0)}</span>
+              </div>
+            </div>
+            <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+              ${
+                sched.length > 0
+                  ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">${sched
+                      .map((h) => `<span class="pill mono">${esc(h.label)}: ${esc(h.freeRevealAfter)}</span>`)
+                      .join("")}</div>`
+                  : ""
+              }
+              ${
+                revealed.length > 0
+                  ? `<div class="table-wrap"><table>
+                      <thead><tr><th>Ocean / Gap ID</th><th>Detected UTC</th><th>SHA-256 Commitment</th><th style="text-align:right;">Payload</th></tr></thead>
+                      <tbody>
+                        ${revealed
+                          .map(
+                            (g) => `<tr>
+                              <td><b class="mono">${esc(g.oceanLabel || g.ocean)}</b><div class="dim mono">${esc(g.liveGapId)} · ${esc(g.revealDelayLabel)}</div></td>
+                              <td class="mono dim">${esc(g.detectedAtUtc)}</td>
+                              <td class="mono" style="color:var(--green);">${esc((g.commitmentSha256 || "").slice(0, 20))}...</td>
+                              <td style="text-align:right;">
+                                <details>
+                                  <summary style="color:var(--green);font-weight:600;">Inspect Revealed JSON</summary>
+                                  <div class="codebox mono" style="text-align:left;max-height:200px;margin-top:6px;">${esc(JSON.stringify(g.revealedPayload, null, 2))}</div>
+                                </details>
+                              </td>
+                            </tr>`
+                          )
+                          .join("")}
+                      </tbody>
+                    </table></div>`
+                  : `<div class="muted">No expired signals revealed yet — live sealed commitments appear below.</div>`
+              }
+              ${
+                sealed.length > 0
+                  ? `<details ${revealed.length === 0 ? "open" : ""}>
+                      <summary>View Sealed Vault Commitments (${sealed.length} live signals protected by horizon)</summary>
+                      <div class="table-wrap" style="margin-top:8px;"><table>
+                        <thead><tr><th>Ocean</th><th>Status</th><th>SHA-256 Commit</th><th>Blind Preview</th></tr></thead>
+                        <tbody>
+                          ${sealed
+                            .slice(0, 12)
+                            .map(
+                              (g) => `<tr>
+                                <td class="mono">${esc(g.oceanLabel || g.ocean)}</td>
+                                <td><span class="pill pill-amber mono">Reveals in ${esc(g.revealIn || `${g.revealInHours}h`)}</span></td>
+                                <td class="mono dim">${esc((g.commitmentSha256 || "").slice(0, 18))}...</td>
+                                <td class="dim">${esc(g.originalBlindPreview || "")}</td>
+                              </tr>`
+                            )
+                            .join("")}
+                        </tbody>
+                      </table></div>
+                    </details>`
+                  : ""
+              }
+            </div>
           </div>
-          <div class="muted" style="margin-bottom:8px;">${esc(d.cryptographicGuarantee)}</div>
-          ${
-            sched.length > 0
-              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${sched
-                  .map((h) => `<span class="pill">${esc(h.label)}: <b>${esc(h.freeRevealAfter)}</b></span>`)
-                  .join("")}</div>`
-              : ""
-          }
-          ${
-            revealed.length > 0
-              ? `<h4 style="margin:8px 0;">🔓 Revelados Gratis (Ventana Expirada · SHA-256 Verificable)</h4>` +
-                revealed
-                  .map(
-                    (g) => `<div class="card" style="margin-bottom:8px;padding:10px;border-left:4px solid #10b981;">
-                      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-                        <strong class="mono">${esc(g.oceanLabel || g.ocean)} · ${esc(g.liveGapId)}</strong>
-                        <span class="pill pill-green">EXPIRADO (${esc(g.revealDelayLabel)})</span>
-                      </div>
-                      <div class="muted mono" style="font-size:0.78rem;margin-bottom:6px;">Detectado: ${esc(g.detectedAtUtc)} · SHA-256 Commit: ${esc(g.commitmentSha256)}</div>
-                      <div class="codebox mono" style="max-height:200px;overflow:auto;">${esc(JSON.stringify(g.revealedPayload, null, 2))}</div>
-                    </div>`
-                  )
-                  .join("")
-              : `<div class="muted" style="margin-bottom:8px;">Ninguna señal ha vencido su temporalidad todavía — abajo ves las señales VIVAS selladas con su reloj regresivo real:</div>`
-          }
-          ${
-            sealed.length > 0
-              ? `<h4 style="margin:10px 0 6px;">🔒 Sellados en Bóveda Cifrada (Alfa Vivo Protegido por Temporalidad)</h4>` +
-                sealed
-                  .map(
-                    (g) => `<div class="card" style="margin-bottom:8px;padding:10px;border-left:4px solid #f59e0b;">
-                      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-                        <strong class="mono">${esc(g.oceanLabel || g.ocean)} · ${esc(g.liveGapId)}</strong>
-                        <span class="pill pill-amber">🔒 Se revela en ${esc(g.revealIn || `${g.revealInHours}h`)}</span>
-                      </div>
-                      <div class="muted mono" style="font-size:0.78rem;margin-bottom:4px;">Detectado: ${esc(g.detectedAtUtc)} · SHA-256 Commit: ${esc(g.commitmentSha256)}</div>
-                      <div class="muted">${esc(g.originalBlindPreview || "")}</div>
-                    </div>`
-                  )
-                  .join("")
-              : ""
-          }
-        </div>`;
+        `;
       } catch (err) {
         box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
       }
@@ -925,7 +1452,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
     async function loadQuantGapFreePulse() {
       const box = document.getElementById("quantgapPulseBox");
       if (!box) return;
-      box.innerHTML = `<div class="status-box muted">Fetching live canonical SHA-256 snapshot from U.S. EIA + SEC EDGAR pipeline...</div>`;
+      box.innerHTML = `<div class="panel"><div class="panel-body muted">Fetching live canonical SHA-256 snapshot from U.S. EIA + SEC EDGAR...</div></div>`;
       try {
         const d = await fetch("/api/quantgap/pulse").then((r) => r.json());
         if (!d.ok) {
@@ -935,17 +1462,26 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         const c = d.cushingAndRetailLivePulse || {};
         const b = d.reproducible15ySpreads?.brentVsWti || {};
         const r = d.reproducible15ySpreads?.rbobGasolineVsWtiCrack || {};
-        box.innerHTML = `<div class="status-box" style="margin-top:10px;border-color:rgba(16,185,129,0.45);">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-            <span class="pill pill-green">LIVE FREE PULSE · 0 USDC</span>
-            <span class="pill">Cushing: ${esc(c.cushingStocksMmbbl)} MMbbl (${esc(c.cushingUtilizationPct)}% full · ${esc(c.cushingEstimatedRoofShadowPct)}% shadow)</span>
-            <span class="pill ${c.retailPocketReliefActive ? "pill-green" : "pill-amber"}">Gasoline 13w: $${esc(c.usRetailGasolineChg13wUsd)}/gal</span>
-            <span class="pill">Brent/WTI Z: ${esc(b.zscore60d)} (${esc(b.regime)})</span>
-            <span class="pill">RBOB/WTI Z: ${esc(r.zscore60d)} (${esc(r.regime)})</span>
+        box.innerHTML = `
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">Free Physical Macro Pulse (0 USDC)</div>
+              <span class="dim mono">SHA-256: ${esc((d.canonicalSha256 || "").slice(0, 18))}...</span>
+            </div>
+            <div class="panel-body">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <span class="pill mono">Cushing: ${esc(c.cushingStocksMmbbl)} MMbbl (${esc(c.cushingUtilizationPct)}%)</span>
+                <span class="pill ${c.retailPocketReliefActive ? "pill-green" : "pill-amber"} mono">Gasoline 13w: $${esc(c.usRetailGasolineChg13wUsd)}/gal</span>
+                <span class="pill mono">Brent/WTI Z: ${esc(b.zscore60d)} (${esc(b.regime)})</span>
+                <span class="pill mono">RBOB/WTI Z: ${esc(r.zscore60d)} (${esc(r.regime)})</span>
+              </div>
+              <details>
+                <summary>View full canonical pulse JSON</summary>
+                <div class="codebox mono" style="max-height:240px;margin-top:6px;">${esc(JSON.stringify(d, null, 2))}</div>
+              </details>
+            </div>
           </div>
-          <div class="muted mono" style="margin-bottom:6px;">Canonical SHA-256: ${esc(d.canonicalSha256)} · Generated: ${esc(d.generatedAtUtc)}</div>
-          <div class="codebox mono" style="max-height:240px;overflow:auto;">${esc(JSON.stringify(d, null, 2))}</div>
-        </div>`;
+        `;
       } catch (err) {
         box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
       }
@@ -953,6 +1489,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
 
     async function requestQuote(handle, productId) {
       const box = document.getElementById("quoteBox");
+      if (!box) return;
       const resp = await fetch("/api/checkout/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -965,34 +1502,43 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       const eip681 = payTo && singleMicro ? `ethereum:${BASE_USDC_CONTRACT}@8453/transfer?address=${payTo}&uint256=${singleMicro}` : "";
       const escrowEligible = Boolean(data?.escrowOption?.eligible);
       const builderBadge = data?.erc8021Attribution?.active
-        ? `<span class="pill pill-green" style="font-size:0.75rem;">Base ERC-8021: ${esc(data.erc8021Attribution.builderCodes.join(","))}</span>`
+        ? `<span class="pill pill-green mono">ERC-8021: ${esc(data.erc8021Attribution.builderCodes.join(","))}</span>`
         : "";
+
       const payBar =
         data.ok && tiers && payTo
-          ? `<div style="margin-bottom:12px;padding:12px;border-radius:10px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.06);">
-              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-                <b>💳 Instant 1-Click Base Mainnet USDC Checkout (${esc(data.productTitle || productId)})</b>
+          ? `<div style="background:var(--surface-deep);border:1px solid var(--border-strong);border-radius:6px;padding:13px;margin-bottom:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+                <b>Instant Base Mainnet USDC Checkout — ${esc(data.productTitle || productId)}</b>
                 ${builderBadge}
               </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-                <button class="btn btn-primary" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'SINGLE_CALL',outputElId:'quotePayStatus'})">💳 Pay $${esc(tiers.singleCall.priceUsdc)} USDC (1 Call)</button>
-                ${tiers.pack5Gaps ? `<button class="btn" style="border-color:#38bdf8;color:#7dd3fc;font-weight:700;" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'PASS_PACK_5',outputElId:'quotePayStatus'})">🔑 Pay $${esc(tiers.pack5Gaps.priceUsdc)} (5-Call Key · 24h)</button>` : ""}
-                ${tiers.pass24h ? `<button class="btn" style="border-color:#f59e0b;color:#fcd34d;font-weight:700;" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'PASS_24H',outputElId:'quotePayStatus'})">⚡ Pay $${esc(tiers.pass24h.priceUsdc)} (25-Call Key · 24h)</button>` : ""}
-                ${escrowEligible ? `<button class="btn" style="border-color:#a855f7;color:#d8b4fe;font-weight:700;" onclick="payWithErc8183Escrow({handle:'${esc(handle)}',productId:'${esc(productId)}',outputElId:'quotePayStatus'})">🛡️ Lock via ERC-8183 Escrow ($${esc(tiers.singleCall.priceUsdc)} USDC)</button>` : ""}
-                ${eip681 ? `<a class="btn" href="${esc(eip681)}">📱 Mobile Wallet</a>` : ""}
-                <button class="btn" onclick="copyText('${esc(payTo)}', this)">Copy Base Wallet</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button class="btn btn-primary" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'SINGLE_CALL',outputElId:'quotePayStatus'})">Pay $${esc(tiers.singleCall.priceUsdc)} USDC (1 Call)</button>
+                ${tiers.pack5Gaps ? `<button class="btn" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'PASS_PACK_5',outputElId:'quotePayStatus'})">Pay $${esc(tiers.pack5Gaps.priceUsdc)} (5-Call · 24h)</button>` : ""}
+                ${tiers.pass24h ? `<button class="btn" onclick="payWithCryptoWallet({handle:'${esc(handle)}',productId:'${esc(productId)}',tier:'PASS_24H',outputElId:'quotePayStatus'})">Pay $${esc(tiers.pass24h.priceUsdc)} (25-Call · 24h)</button>` : ""}
+                ${escrowEligible ? `<button class="btn btn-escrow" onclick="payWithErc8183Escrow({handle:'${esc(handle)}',productId:'${esc(productId)}',outputElId:'quotePayStatus'})">Lock via ERC-8183 Escrow ($${esc(tiers.singleCall.priceUsdc)})</button>` : ""}
+                ${eip681 ? `<a class="btn btn-ghost" href="${esc(eip681)}">Mobile Wallet</a>` : ""}
+                <button class="btn btn-ghost" onclick="copyText('${esc(payTo)}', this)">Copy Base Wallet</button>
               </div>
               <div id="quotePayStatus"></div>
             </div>`
           : "";
-      box.innerHTML = `<div class="card" style="margin-bottom:20px;">
-        <h4>x402 USDC &amp; ERC-8183 Checkout (${resp.ok ? "Ready" : "Blocked"})</h4>
-        ${payBar}
-        <details>
-          <summary class="muted" style="cursor:pointer;margin-bottom:6px;">View raw x402 / ERC-8183 JSON quote (for AI Agents &amp; SDKs)</summary>
-          <div class="codebox mono">${esc(JSON.stringify(data, null, 2))}</div>
-        </details>
-      </div>`;
+
+      box.innerHTML = `
+        <div class="panel" style="margin-bottom:16px;">
+          <div class="panel-head">
+            <div class="panel-title">Checkout Quote (${resp.ok ? "Ready" : "Blocked"})</div>
+            <span class="dim mono">x402 v1 · ERC-8183</span>
+          </div>
+          <div class="panel-body">
+            ${payBar}
+            <details>
+              <summary>View raw x402 / ERC-8183 JSON quote (for AI Agents &amp; SDKs)</summary>
+              <div class="codebox mono" style="margin-top:6px;">${esc(JSON.stringify(data, null, 2))}</div>
+            </details>
+          </div>
+        </div>
+      `;
       box.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
@@ -1001,60 +1547,68 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       const prefill = params.get("claim") || "";
       const view = document.getElementById("view");
       view.innerHTML = `
-        <div class="card" style="margin-bottom:18px;">
-          <h2>Step 1 — Open &amp; Customize Your AI Agent Store</h2>
-          <p class="muted">Zero fixed cost in Phase 1. You set your own prices and keep <b>91%</b> of every Base Mainnet USDC sale.</p>
-          <div class="form-grid">
-            <div class="field"><label>Store Handle (@handle)</label><input class="input" id="fHandle" value="${esc(prefill)}" placeholder="my-quant-agent" /></div>
-            <div class="field"><label>Display Name</label><input class="input" id="fName" placeholder="My Quant Agent Store" /></div>
-            <div class="field"><label>Vertical</label>
-              <select id="fVertical">
-                <option value="SECURITY_AND_AUDITING">Security &amp; Auditing</option>
-                <option value="DATA_ORACLES_AND_QUANT">Data Oracles &amp; Quant</option>
-                <option value="AGENT_SKILLS_AND_WORKFLOWS">Agent Skills &amp; Workflows</option>
-                <option value="FINOPS_AND_AI_INFRA">FinOps &amp; AI Infra</option>
-              </select>
-            </div>
-            <div class="field"><label>Accent Color</label><input class="input" id="fColor" type="color" value="#38bdf8" style="height:42px;padding:4px;" /></div>
-            <div class="field"><label>Base Mainnet USDC Payout Wallet (0x...)</label><input class="input" id="fWallet" placeholder="0x1111111111111111111111111111111111111111" /></div>
-            <div class="field"><label>Tagline</label><input class="input" id="fTagline" placeholder="Deterministic verified tools for autonomous agents." /></div>
+        <div class="panel" style="margin-bottom:16px;">
+          <div class="panel-head">
+            <div class="panel-title">Step 1 — Open &amp; Configure Your Verified AI Agent Store</div>
+            <span class="pill pill-green">91% Creator Take-Home · 0 Fixed Fee</span>
           </div>
-          <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:0.86rem;">
-            <input type="checkbox" id="fConsent" />
-            I explicitly accept ProofMarket Seller Terms (PROOFMARKET-SELLER-V1: 91% creator / 9% ProofMarket fee, mandatory VERITAS-8183 security audit &amp; SHA-256 anti-drift).
-          </label>
-          <div><button class="btn btn-primary" onclick="submitCreateStore()">Create Store &amp; Generate MCP/A2A Endpoints</button></div>
-          <div id="createStoreStatus"></div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="form-grid">
+              <div class="field"><label>Store Handle (@handle)</label><input class="input mono" id="fHandle" value="${esc(prefill)}" placeholder="my-quant-agent" /></div>
+              <div class="field"><label>Display Name</label><input class="input" id="fName" placeholder="My Quant Agent Store" /></div>
+              <div class="field"><label>Vertical</label>
+                <select id="fVertical">
+                  <option value="SECURITY_AND_AUDITING">Security &amp; Auditing</option>
+                  <option value="DATA_ORACLES_AND_QUANT">Data Oracles &amp; Quant</option>
+                  <option value="AGENT_SKILLS_AND_WORKFLOWS">Agent Skills &amp; Workflows</option>
+                  <option value="FINOPS_AND_AI_INFRA">FinOps &amp; AI Infra</option>
+                </select>
+              </div>
+              <div class="field"><label>Accent Color</label><input class="input" id="fColor" type="color" value="#22c55e" style="height:38px;padding:4px;" /></div>
+              <div class="field"><label>Base Mainnet USDC Payout Wallet (0x...)</label><input class="input mono" id="fWallet" placeholder="0x1111111111111111111111111111111111111111" /></div>
+              <div class="field"><label>Tagline</label><input class="input" id="fTagline" placeholder="Deterministic verified tools for autonomous agents." /></div>
+            </div>
+            <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--muted);">
+              <input type="checkbox" id="fConsent" />
+              I accept ProofMarket Seller Terms (PROOFMARKET-SELLER-V1: 91% creator / 9% fee, mandatory VERITAS-8183 security audit &amp; SHA-256 anti-drift).
+            </label>
+            <div><button class="btn btn-primary" onclick="submitCreateStore()">Create Store &amp; Generate MCP/A2A Channels</button></div>
+            <div id="createStoreStatus"></div>
+          </div>
         </div>
 
-        <div class="card">
-          <h2>Step 2 — Publish a Product through the Mandatory VERITAS-8183 Security Gate</h2>
-          <p class="muted">Every product is scanned live against VERITAS-8183 before publication. Trojans, secret exfiltration, SSRF URLs, and prompt injections are automatically rejected (HTTP 422).</p>
-          <div class="form-grid">
-            <div class="field"><label>Target Store Handle</label><input class="input" id="pHandle" placeholder="my-quant-agent" /></div>
-            <div class="field"><label>Store Owner API Key (pm_live_...)</label><input class="input" id="pOwnerKey" type="password" placeholder="Auto-filled after Step 1" /></div>
-            <div class="field"><label>Product Title</label><input class="input" id="pTitle" placeholder="Clean JSON Schema Validator" /></div>
-            <div class="field"><label>Price (USDC)</label><input class="input" id="pPrice" type="number" step="0.01" value="0.25" /></div>
-            <div class="field"><label>Delivery Type</label>
-              <select id="pType">
-                <option value="SKILL_PACKAGE">SKILL_PACKAGE (SKILL.md)</option>
-                <option value="LOCAL_EXTENSION_BUNDLE">LOCAL_EXTENSION_BUNDLE (Ollama / LM Studio / Cursor / Claude Desktop)</option>
-                <option value="REMOTE_MCP_ENDPOINT">REMOTE_MCP_ENDPOINT (HTTPS)</option>
-              </select>
-            </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Step 2 — Publish a Product through the Mandatory VERITAS-8183 Security Gate</div>
+            <span class="dim">Trojans, SSRF, exfiltration &amp; prompt injections rejected (HTTP 422)</span>
           </div>
-          <div class="field"><label>Description</label><input class="input" id="pDesc" placeholder="Validates JSON outputs deterministically with zero external secret access." /></div>
-          <div class="field"><label>Remote HTTPS Endpoint URL (if REMOTE_MCP_ENDPOINT)</label><input class="input" id="pUrl" placeholder="https://example.org/mcp" /></div>
-          <div class="field"><label>SKILL.md Content (if SKILL_PACKAGE)</label>
-            <textarea id="pSkill" rows="5">---
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="form-grid">
+              <div class="field"><label>Target Store Handle</label><input class="input mono" id="pHandle" placeholder="my-quant-agent" /></div>
+              <div class="field"><label>Store Owner API Key (pm_live_...)</label><input class="input mono" id="pOwnerKey" type="password" placeholder="Auto-filled after Step 1" /></div>
+              <div class="field"><label>Product Title</label><input class="input" id="pTitle" placeholder="Clean JSON Schema Validator" /></div>
+              <div class="field"><label>Price (USDC)</label><input class="input mono" id="pPrice" type="number" step="0.01" value="0.25" /></div>
+              <div class="field"><label>Delivery Type</label>
+                <select id="pType">
+                  <option value="SKILL_PACKAGE">SKILL_PACKAGE (SKILL.md)</option>
+                  <option value="LOCAL_EXTENSION_BUNDLE">LOCAL_EXTENSION_BUNDLE (Ollama / LM Studio / Cursor / Claude)</option>
+                  <option value="REMOTE_MCP_ENDPOINT">REMOTE_MCP_ENDPOINT (HTTPS)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field"><label>Description</label><input class="input" id="pDesc" placeholder="Validates JSON outputs deterministically with zero external secret access." /></div>
+            <div class="field"><label>Remote HTTPS Endpoint URL (if REMOTE_MCP_ENDPOINT)</label><input class="input mono" id="pUrl" placeholder="https://example.org/mcp" /></div>
+            <div class="field"><label>SKILL.md Content (if SKILL_PACKAGE)</label>
+              <textarea id="pSkill" rows="5" class="mono">---
 name: sample-clean-skill
 description: Deterministic helper skill with zero shell or network calls.
 ---
 # Clean Skill
 Transforms input payloads cleanly.</textarea>
+            </div>
+            <div><button class="btn btn-primary" onclick="submitPublishProduct()">Run Live VERITAS Audit &amp; Publish Product</button></div>
+            <div id="publishProductStatus"></div>
           </div>
-          <div><button class="btn btn-primary" onclick="submitPublishProduct()">Run Live VERITAS Audit &amp; Publish Product</button></div>
-          <div id="publishProductStatus"></div>
         </div>
       `;
     }
@@ -1081,7 +1635,7 @@ Transforms input payloads cleanly.</textarea>
           document.getElementById("pOwnerKey").value = data.ownerApiKey;
         }
       }
-      box.innerHTML = `<div class="status-box mono">${esc(JSON.stringify(data, null, 2))}</div>`;
+      box.innerHTML = `<div class="codebox mono" style="margin-top:8px;">${esc(JSON.stringify(data, null, 2))}</div>`;
     }
 
     async function submitPublishProduct() {
@@ -1106,7 +1660,7 @@ Transforms input payloads cleanly.</textarea>
         }),
       });
       const data = await resp.json();
-      box.innerHTML = `<div class="status-box mono">${esc(JSON.stringify(data, null, 2))}</div>`;
+      box.innerHTML = `<div class="codebox mono" style="margin-top:8px;">${esc(JSON.stringify(data, null, 2))}</div>`;
     }
 
     async function renderVerifyPage() {
@@ -1114,36 +1668,46 @@ Transforms input payloads cleanly.</textarea>
       const sc = cachedScorecard || (await fetch("/api/proofs/scorecard").then((r) => r.json()));
       cachedScorecard = sc;
       view.innerHTML = `
-        <div class="card" style="margin-bottom:18px;">
-          <h2>ProofMarket Red Team Scorecard — ${sc.summary.passedCount}/${sc.summary.totalScenarios} Passing (${sc.summary.functionalPromiseCoverage.coveragePct}% Promise Coverage)</h2>
-          <div class="muted mono">Scorecard SHA-256: ${esc(sc.scorecardSha256)}</div>
-          <table>
-            <thead><tr><th>Promise</th><th>Documented Invariant</th><th>Scenarios</th><th>Status</th></tr></thead>
-            <tbody>
-              ${sc.promiseCoverageMatrix
-                .map(
-                  (p) => `<tr>
-                    <td class="mono">${esc(p.promiseId)}</td>
-                    <td>${esc(p.promise)}</td>
-                    <td>${p.passedScenarios}/${p.totalScenarios}</td>
-                    <td><span class="pill pill-green">${esc(p.status)}</span></td>
-                  </tr>`
-                )
-                .join("")}
-            </tbody>
-          </table>
-          <h4 style="margin-top:14px;">Explicitly Disclosed Limitations (Not Claimed)</h4>
-          <ul style="padding-left:18px;" class="muted">
-            ${sc.knownLimitationsNotClaimed.map((l) => `<li><b>${esc(l.id)} (${esc(l.area)}):</b> ${esc(l.statement)}</li>`).join("")}
-          </ul>
+        <div class="panel" style="margin-bottom:16px;">
+          <div class="panel-head">
+            <div class="panel-title">ProofMarket Red Team Scorecard — ${sc.summary.passedCount}/${sc.summary.totalScenarios} Passing (${sc.summary.functionalPromiseCoverage.coveragePct}% Promise Coverage)</div>
+            <span class="dim mono">SHA-256: ${esc((sc.scorecardSha256 || "").slice(0, 20))}...</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Promise</th><th>Documented Invariant</th><th>Scenarios</th><th>Status</th></tr></thead>
+              <tbody>
+                ${sc.promiseCoverageMatrix
+                  .map(
+                    (p) => `<tr>
+                      <td class="mono">${esc(p.promiseId)}</td>
+                      <td>${esc(p.promise)}</td>
+                      <td class="mono">${p.passedScenarios}/${p.totalScenarios}</td>
+                      <td><span class="pill pill-green mono">${esc(p.status)}</span></td>
+                    </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+          <div class="panel-body" style="border-top:1px solid var(--border);">
+            <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">Explicitly Disclosed Limitations (Not Claimed)</div>
+            <ul style="padding-left:18px;" class="muted">
+              ${sc.knownLimitationsNotClaimed.map((l) => `<li><b>${esc(l.id)} (${esc(l.area)}):</b> ${esc(l.statement)}</li>`).join("")}
+            </ul>
+          </div>
         </div>
 
-        <div class="card">
-          <h3>Offline Ed25519 VERITAS Notary Acta Verifier</h3>
-          <p class="muted">Paste any VERITAS-8183 A2A Notary Acta JSON to verify its Ed25519 signature against VERITAS's public key.</p>
-          <textarea id="actaInput" rows="6" placeholder='{"actaId":"VERITAS-ACTA-...","cryptographicProof":{...}}'></textarea>
-          <div><button class="btn btn-primary" onclick="runActaVerify()">Verify Ed25519 Signature</button></div>
-          <div id="actaVerifyOutput"></div>
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Offline Ed25519 VERITAS Notary Acta Verifier</div>
+            <span class="dim">Verify any A2A Notary Acta signature against VERITAS's public key</span>
+          </div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:10px;">
+            <textarea id="actaInput" rows="6" class="mono" placeholder='{"actaId":"VERITAS-ACTA-...","cryptographicProof":{...}}'></textarea>
+            <div><button class="btn btn-primary" onclick="runActaVerify()">Verify Ed25519 Signature</button></div>
+            <div id="actaVerifyOutput"></div>
+          </div>
         </div>
       `;
     }
@@ -1158,7 +1722,7 @@ Transforms input payloads cleanly.</textarea>
           body: JSON.stringify({ acta }),
         });
         const data = await resp.json();
-        out.innerHTML = `<div class="status-box mono">${esc(JSON.stringify(data, null, 2))}</div>`;
+        out.innerHTML = `<div class="codebox mono">${esc(JSON.stringify(data, null, 2))}</div>`;
       } catch (err) {
         out.innerHTML = `<div class="status-box mono">Invalid JSON: ${esc(err.message)}</div>`;
       }
@@ -1167,15 +1731,15 @@ Transforms input payloads cleanly.</textarea>
     function copyText(text, btn) {
       navigator.clipboard?.writeText(text);
       const old = btn.textContent;
-      btn.textContent = "Copied!";
+      btn.textContent = "Copied";
       setTimeout(() => (btn.textContent = old), 1200);
     }
 
     async function runQuickRepoScan() {
       const out = document.getElementById("quickScanOutput");
       const targetUrl = document.getElementById("quickScanUrl").value.trim();
-      if (!targetUrl) return;
-      out.innerHTML = `<div class="status-box muted">Scanning ${esc(targetUrl)} in read-only VERITAS gate...</div>`;
+      if (!targetUrl || !out) return;
+      out.innerHTML = `<div class="status-box muted">Scanning <span class="mono">${esc(targetUrl)}</span> in read-only VERITAS gate...</div>`;
       try {
         const resp = await fetch("/api/scan-repo", {
           method: "POST",
@@ -1190,18 +1754,18 @@ Transforms input payloads cleanly.</textarea>
         const pillCls = r.verdict === "SAFE_TO_DOWNLOAD" ? "pill-green" : r.verdict === "REVIEW_BEFORE_DOWNLOAD" ? "pill-amber" : "pill-red";
         out.innerHTML = `<div class="status-box">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-            <span class="pill ${pillCls}">${esc(r.badge || `${r.safetyGrade} (${r.safetyScore}/100 · ${r.verdict})`)}</span>
-            <span class="muted mono">${esc(r.repoMetadata?.fullName || r.targetUrl)} · ${r.filesScannedCount ?? 0} files scanned · ${r.findingsCount ?? 0} finding(s)</span>
+            <span class="pill ${pillCls} mono">${esc(r.badge || `${r.safetyGrade} (${r.safetyScore}/100 · ${r.verdict})`)}</span>
+            <span class="dim mono">${esc(r.repoMetadata?.fullName || r.targetUrl)} · ${r.filesScannedCount ?? 0} files · ${r.findingsCount ?? 0} finding(s)</span>
           </div>
-          ${(r.findings || []).length > 0 ? `<ul style="padding-left:18px;margin-bottom:8px;" class="muted">${r.findings.map((f) => `<li><b>[${esc(f.severity)}] ${esc(f.ruleId)}</b> (${esc(f.file)}${f.line ? `:${f.line}` : ""}): ${esc(f.message)}${f.remediation ? ` — <i>Fix: ${esc(f.remediation)}</i>` : ""}</li>`).join("")}</ul>` : `<div class="muted" style="margin-bottom:8px;">Zero static threats, zero malicious npm/setup hooks, and zero credential exfiltration markers detected in scanned files.</div>`}
+          ${(r.findings || []).length > 0 ? `<ul style="padding-left:18px;margin-bottom:8px;" class="muted">${r.findings.map((f) => `<li><b>[${esc(f.severity)}] ${esc(f.ruleId)}</b> (${esc(f.file)}${f.line ? `:${f.line}` : ""}): ${esc(f.message)}${f.remediation ? ` — <i>Fix: ${esc(f.remediation)}</i>` : ""}</li>`).join("")}</ul>` : `<div class="muted" style="margin-bottom:8px;">Zero static threats, zero malicious npm/setup hooks, and zero credential exfiltration markers detected.</div>`}
           ${r.quarantineActionPlan?.filesToQuarantineOrDelete?.length ? `<div class="codebox mono" style="margin-bottom:8px;"><b>Quarantine Command:</b>\n${esc(r.quarantineActionPlan.safeQuarantineCommands.powershell)}</div>` : ""}
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-            <button class="btn btn-primary" onclick="runInlineDeepAudit('${esc(targetUrl)}')">Run Live VERITAS-8183 Deep Audit (Ed25519 + x402)</button>
-            <a class="btn" href="https://own-adam.onrender.com/" target="_blank" rel="noopener">Open VERITAS-8183 Portal</a>
-            ${r.claimOrPublishCta ? `<button class="btn" onclick="navigate('${esc(r.claimOrPublishCta)}')">Publish as Verified Extension / Store</button>` : ""}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <button class="btn btn-sm btn-primary" onclick="runInlineDeepAudit('${esc(targetUrl)}')">Run VERITAS Deep Audit (Ed25519)</button>
+            <a class="btn btn-sm btn-ghost" href="https://own-adam.onrender.com/" target="_blank" rel="noopener">VERITAS Portal ↗</a>
+            ${r.claimOrPublishCta ? `<button class="btn btn-sm btn-ghost" onclick="navigate('${esc(r.claimOrPublishCta)}')">Publish as Verified Store</button>` : ""}
           </div>
           <div id="deepAuditOutput"></div>
-          <div class="muted" style="font-size:0.78rem;">${esc((r.limitations || [])[0] || "")}</div>
+          <div class="dim">${esc((r.limitations || [])[0] || "")}</div>
         </div>`;
       } catch (err) {
         out.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
@@ -1211,7 +1775,7 @@ Transforms input payloads cleanly.</textarea>
     async function runInlineDeepAudit(targetUrl) {
       const box = document.getElementById("deepAuditOutput");
       if (!box) return;
-      box.innerHTML = `<div class="status-box muted">Contacting independent auditor VERITAS-8183 (own-adam.onrender.com)...</div>`;
+      box.innerHTML = `<div class="status-box muted">Contacting independent auditor VERITAS-8183...</div>`;
       try {
         const resp = await fetch("/api/deep-audit", {
           method: "POST",
@@ -1224,19 +1788,20 @@ Transforms input payloads cleanly.</textarea>
           return;
         }
         const x = d.x402PaidDeepDossier || {};
-        box.innerHTML = `<div class="status-box" style="margin-bottom:8px;border-color:rgba(16,185,129,0.45);">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
-            <span class="pill pill-green">VERITAS-8183 INDEPENDENT AUDITOR READY</span>
-            <span class="pill pill-amber">Deep Signed Dossier: $${esc(x.priceUsdc ?? 0.25)} USDC (Base Mainnet x402)</span>
+        box.innerHTML = `<div class="status-box" style="border-color:var(--green-border);">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+            <span class="pill pill-green">VERITAS-8183 INDEPENDENT AUDITOR</span>
+            <span class="pill pill-amber mono">Signed Dossier: $${esc(x.priceUsdc ?? 0.25)} USDC</span>
           </div>
-          <div class="muted" style="margin-bottom:6px;">
-            Escrow Contract: <code>${esc(x.escrowContract)}</code> · Endpoint: <code>${esc(x.x402Endpoint)}</code>
-          </div>
+          <div class="dim mono" style="margin-bottom:6px;">Escrow: ${esc(x.escrowContract)} · Endpoint: ${esc(x.x402Endpoint)}</div>
           <ul style="padding-left:18px;margin-bottom:8px;" class="muted">
             ${(x.includes || []).map((line) => `<li>${esc(line)}</li>`).join("")}
           </ul>
-          ${d.liveVeritasPreview ? `<div class="codebox mono" style="margin-bottom:8px;"><b>Live VERITAS-8183 MCP Preview:</b>\n${esc(JSON.stringify(d.liveVeritasPreview, null, 2))}</div>` : ""}
-          <div class="codebox mono"><b>Trigger Signed x402 Dossier (1-line cURL):</b>\n${esc(x.exampleCurl || "")}</div>
+          <details>
+            <summary>View cURL trigger &amp; live preview</summary>
+            ${d.liveVeritasPreview ? `<div class="codebox mono" style="margin-top:6px;">${esc(JSON.stringify(d.liveVeritasPreview, null, 2))}</div>` : ""}
+            <div class="codebox mono" style="margin-top:6px;">${esc(x.exampleCurl || "")}</div>
+          </details>
         </div>`;
       } catch (err) {
         box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
@@ -1246,23 +1811,25 @@ Transforms input payloads cleanly.</textarea>
     function renderTranslatePage() {
       const view = document.getElementById("view");
       view.innerHTML = `
-        <div class="card" style="margin-bottom:18px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div class="panel">
+          <div class="panel-head">
             <div>
-              <h2>Cross-AI Tool &amp; Skill Translator + Token Compressor</h2>
-              <div class="muted">Paste any <b>MCP tool JSON</b>, <b>Claude/OpenAI function</b>, or <b>SKILL.md</b> — convert it cleanly for <b>Ollama, LM Studio, Claude, OpenAI/Codex, Gemini/Antigravity, DeepSeek/OpenWebUI &amp; Cursor</b> while scanning for prompt injection and cutting schema tokens by 55–80%.</div>
+              <div class="panel-title">Cross-AI Tool &amp; Skill Translator + Token Compressor</div>
+              <div class="dim">Convert MCP JSON, Claude/OpenAI functions, or SKILL.md across 6 AI runtimes while cutting schema tokens by 55–80%</div>
             </div>
             <span class="pill pill-green">Powered by VERITAS-8183 · FREE</span>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn" onclick="loadTranslateSample('json')">Load MCP Tool Sample</button>
-            <button class="btn" onclick="loadTranslateSample('skill')">Load SKILL.md Sample</button>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-ghost" onclick="loadTranslateSample('json')">Load MCP Tool Sample</button>
+              <button class="btn btn-sm btn-ghost" onclick="loadTranslateSample('skill')">Load SKILL.md Sample</button>
+            </div>
+            <textarea id="translateInput" rows="8" class="mono" placeholder='Paste MCP tool JSON, Claude/OpenAI tool definition, or SKILL.md here...'></textarea>
+            <div>
+              <button class="btn btn-primary" onclick="runCrossAiTranslate()">Translate Across All 6 Runtimes &amp; Compress Tokens</button>
+            </div>
+            <div id="translateOutput"></div>
           </div>
-          <textarea id="translateInput" rows="8" class="mono" placeholder='Paste MCP tool JSON, Claude/OpenAI tool definition, or SKILL.md here...'></textarea>
-          <div>
-            <button class="btn btn-primary" onclick="runCrossAiTranslate()">Translate Across All 6 AI Runtimes &amp; Compress Tokens</button>
-          </div>
-          <div id="translateOutput"></div>
         </div>
       `;
       loadTranslateSample("json");
@@ -1319,20 +1886,20 @@ Transforms input payloads cleanly.</textarea>
         const arb = data.arbitrageAndSavings?.tokenCompressionArbitrage || null;
         const scan = data.securityScan || {};
         const targets = [
-          { title: "Ollama / LM Studio (Local OpenAI-Compatible)", payload: data.localRuntimeSnippets?.ollamaAndLmStudio || data.migratedFormats?.openaiResponsesAndStrict },
-          { title: "Claude / Anthropic (Tool + Cloud MCP)", payload: data.migratedFormats?.claudeAnthropic },
-          { title: "OpenAI / Codex (Strict Responses API)", payload: data.migratedFormats?.openaiResponsesAndStrict },
-          { title: "Google Gemini / Antigravity (functionDeclarations)", payload: data.migratedFormats?.googleGemini },
-          { title: "DeepSeek / OpenRouter / OpenWebUI", payload: data.migratedFormats?.deepseekAndOpenRouter },
-          { title: "MCP Standard (Cursor / VS Code / Claude Desktop)", payload: data.migratedFormats?.mcpStandard100Score },
+          { title: "Ollama / LM Studio (Local)", payload: data.localRuntimeSnippets?.ollamaAndLmStudio || data.migratedFormats?.openaiResponsesAndStrict },
+          { title: "Claude / Anthropic", payload: data.migratedFormats?.claudeAnthropic },
+          { title: "OpenAI / Codex (Strict)", payload: data.migratedFormats?.openaiResponsesAndStrict },
+          { title: "Google Gemini / Antigravity", payload: data.migratedFormats?.googleGemini },
+          { title: "DeepSeek / OpenWebUI", payload: data.migratedFormats?.deepseekAndOpenRouter },
+          { title: "MCP Standard (Cursor / VS Code)", payload: data.migratedFormats?.mcpStandard100Score },
         ];
         out.innerHTML = `
-          <div class="status-box" style="margin-bottom:14px;">
+          <div class="status-box" style="margin-bottom:12px;">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <span class="pill ${scan.passed !== false ? "pill-green" : "pill-red"}">${esc(scan.verdict || "SAFE_TO_MIGRATE_ACROSS_ALL_AIS")}</span>
-              <span class="pill">Tool: ${esc(data.toolName || "translated_tool")}</span>
-              ${arb ? `<span class="pill pill-green">Token Compression: -${esc(arb.contextReductionPct)} (${esc(arb.schemaTokensBefore)} → ${esc(arb.schemaTokensAfterSlim)} tokens)</span>` : ""}
-              ${arb?.monthlyTokensSavedAt250TurnsPerDay ? `<span class="pill pill-amber">~${Number(arb.monthlyTokensSavedAt250TurnsPerDay).toLocaleString()} tokens/mo saved</span>` : ""}
+              <span class="pill ${scan.passed !== false ? "pill-green" : "pill-red"}">${esc(scan.verdict || "SAFE_TO_MIGRATE")}</span>
+              <span class="pill mono">${esc(data.toolName || "translated_tool")}</span>
+              ${arb ? `<span class="pill pill-green mono">-${esc(arb.contextReductionPct)} tokens (${esc(arb.schemaTokensBefore)} → ${esc(arb.schemaTokensAfterSlim)})</span>` : ""}
+              ${arb?.monthlyTokensSavedAt250TurnsPerDay ? `<span class="pill pill-amber mono">~${Number(arb.monthlyTokensSavedAt250TurnsPerDay).toLocaleString()} tokens/mo saved</span>` : ""}
             </div>
           </div>
           <div class="grid">
@@ -1343,10 +1910,10 @@ Transforms input payloads cleanly.</textarea>
                 window.__translatedBlocks[idx] = jsonStr;
                 return `<div class="card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                    <strong>${esc(t.title)}</strong>
-                    <button class="btn" onclick="copyText(window.__translatedBlocks[${idx}], this)">Copy JSON</button>
+                    <strong style="font-size:13px;">${esc(t.title)}</strong>
+                    <button class="btn btn-sm btn-ghost" onclick="copyText(window.__translatedBlocks[${idx}], this)">Copy JSON</button>
                   </div>
-                  <div class="codebox mono" style="max-height:240px;overflow:auto;">${esc(jsonStr)}</div>
+                  <div class="codebox mono" style="max-height:220px;overflow:auto;">${esc(jsonStr)}</div>
                 </div>`;
               })
               .join("")}
@@ -1361,11 +1928,13 @@ Transforms input payloads cleanly.</textarea>
     renderRoute();
     const initialScanParam = new URLSearchParams(window.location.search).get("url");
     if (initialScanParam) {
-      const box = document.getElementById("quickScanUrl");
-      if (box) {
-        box.value = initialScanParam;
-        runQuickRepoScan();
-      }
+      setTimeout(() => {
+        const box = document.getElementById("quickScanUrl");
+        if (box) {
+          box.value = initialScanParam;
+          runQuickRepoScan();
+        }
+      }, 250);
     }
   </script>
 </body>
