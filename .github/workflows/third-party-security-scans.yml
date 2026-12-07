@@ -1,0 +1,94 @@
+name: Third-Party Security Scans (CodeQL & OSV-Scanner)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  codeql-javascript:
+    name: GitHub CodeQL (JavaScript)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          config: |
+            paths:
+              - src
+            paths-ignore:
+              - test
+              - "**/node_modules"
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:javascript-typescript"
+
+  zero-dep-and-osv-audit:
+    name: Zero-Dependency Supply Chain & Google OSV-Scanner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify Zero Runtime npm Dependencies
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const deps = Object.keys(pkg.dependencies || {});
+            if (deps.length !== 0) {
+              console.error("Expected 0 runtime dependencies, found:", deps);
+              process.exit(1);
+            }
+            console.log("VERIFIED: ProofMarket has 0 third-party runtime npm dependencies.");
+          '
+
+      - name: Run Google OSV-Scanner on Repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OSV_URL=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/google/osv-scanner/releases/latest \
+            | node -e 'const d = JSON.parse(require("fs").readFileSync(0,"utf8")); const a = (d.assets||[]).find(x => /osv-scanner_linux_amd64$/i.test(x.name)); if (!a) { console.error("Asset not found"); process.exit(1); } console.log(a.browser_download_url);')
+          curl -sSL "$OSV_URL" -o osv-scanner
+          chmod +x osv-scanner
+          ./osv-scanner --version
+          set +e
+          if ./osv-scanner scan source --help >/dev/null 2>&1; then
+            ./osv-scanner scan source -r . --format=table > osv-report.txt 2>&1
+          else
+            ./osv-scanner scan -r . --format=table > osv-report.txt 2>&1
+          fi
+          CODE=$?
+          set -e
+          cat osv-report.txt
+          # Exit code 128 in osv-scanner means "no packages found to scan" (expected for 0-dependency Node repo)
+          if [ "$CODE" -ne 0 ] && [ "$CODE" -ne 128 ]; then
+            exit "$CODE"
+          fi
+          echo "# ProofMarket Supply-Chain & Google OSV-Scanner Audit" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Runtime npm dependencies:** \`0\` (zero supply-chain attack surface)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat osv-report.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
