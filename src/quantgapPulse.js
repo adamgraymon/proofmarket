@@ -101,11 +101,11 @@ export async function loadQuantGapCanonicalSnapshot({
     cachedAtMs = now;
     cachedSource = "public-fallback";
     return { doc, source: "public-fallback", servedFromCache: false };
-  } catch (err) {
+  } catch {
     if (cachedSnapshot) {
       return { doc: cachedSnapshot, source: cachedSource, servedFromCache: true, staleFallback: true };
     }
-    return { doc: null, error: err?.message || String(err), source: "unavailable" };
+    return { doc: null, error: "Upstream QuantGap snapshot unavailable.", source: "unavailable" };
   } finally {
     clearTimeout(timer);
   }

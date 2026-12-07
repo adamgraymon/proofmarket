@@ -539,7 +539,7 @@ export async function fetchVeritasPublicDirectory({
       veritasEd25519PublicKeyHex: null,
       counts: { publicExternalNodes: 0, auditedMcpServersTotal: 0, auditedSkillsTotal: 0, recentNotaryActas: 0 },
       items: [],
-      error: err?.message || String(err),
+      error: "Upstream VERITAS public directory temporarily unavailable.",
     };
   } finally {
     clearTimeout(timer);
