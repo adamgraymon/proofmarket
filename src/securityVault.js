@@ -146,19 +146,33 @@ export function hashSecretSha256(raw) {
   return crypto.createHash("sha256").update(String(raw || ""), "utf8").digest("hex");
 }
 
+export function hashStoreOwnerKey(rawKey, saltHex = crypto.randomBytes(16).toString("hex")) {
+  const key = String(rawKey || "").trim();
+  const salt = String(saltHex || "").trim();
+  const derived = crypto.scryptSync(key, salt, 32).toString("hex");
+  return `scrypt$v1$${salt}$${derived}`;
+}
+
 export function generateStoreOwnerKey() {
   const rawKey = `pm_live_${crypto.randomBytes(24).toString("hex")}`;
-  return { rawKey, keyHash: hashSecretSha256(rawKey) };
+  return { rawKey, keyHash: hashStoreOwnerKey(rawKey) };
 }
 
 export function verifyStoreOwnerKey(candidateKey, expectedHash) {
   const cand = String(candidateKey || "").trim();
   const exp = String(expectedHash || "").trim();
   if (!cand || !exp) return false;
-  const candBuf = Buffer.from(hashSecretSha256(cand), "utf8");
-  const expBuf = Buffer.from(exp, "utf8");
-  if (candBuf.length !== expBuf.length) return false;
-  return crypto.timingSafeEqual(candBuf, expBuf);
+  if (exp.startsWith("scrypt$v1$")) {
+    const parts = exp.split("$");
+    if (parts.length !== 4) return false;
+    const [, , saltHex, expectedHex] = parts;
+    if (!saltHex || !expectedHex) return false;
+    const derivedBuf = crypto.scryptSync(cand, saltHex, 32);
+    const expectedBuf = Buffer.from(expectedHex, "hex");
+    if (derivedBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(derivedBuf, expectedBuf);
+  }
+  return false;
 }
 
 export class IpRateLimiter {

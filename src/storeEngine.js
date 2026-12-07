@@ -18,7 +18,7 @@ import {
   decryptVaultPayload,
   encryptVaultPayload,
   generateStoreOwnerKey,
-  hashSecretSha256,
+  hashStoreOwnerKey,
   isEncryptedVaultEnvelope,
   verifyStoreOwnerKey,
 } from "./securityVault.js";
@@ -532,7 +532,7 @@ export class ProofMarketStoreEngine {
       const providedKey = String(ownerKey || productInput.ownerApiKey || "").trim();
       if (store.isOfficialShowcase) {
         const adminKey = String(process.env.PROOFMARKET_ADMIN_KEY || "").trim();
-        if (!adminKey || !verifyStoreOwnerKey(providedKey, hashSecretSha256(adminKey))) {
+        if (!adminKey || !verifyStoreOwnerKey(providedKey, hashStoreOwnerKey(adminKey))) {
           return {
             ok: false,
             status: 403,

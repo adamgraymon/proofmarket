@@ -5,7 +5,7 @@ import { GapProofArchive, computeGapCommitmentSha256 } from "../src/gapProofArch
 import { buildMultiClassBlindGapRadar } from "../src/multiClassGapRadar.js";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
 import { buildBlindGapRadar, loadQuantGapCanonicalSnapshot } from "../src/quantgapPulse.js";
-import { decryptVaultPayload, encryptVaultPayload, hashSecretSha256 } from "../src/securityVault.js";
+import { decryptVaultPayload, encryptVaultPayload, hashStoreOwnerKey } from "../src/securityVault.js";
 import { createProofMarketServer } from "../src/server.js";
 import {
   ERC8183_ESCROW_CONTRACT_BASE,
@@ -380,7 +380,7 @@ test("QuantGap Private Vault Ingest (/api/quantgap/vault-ingest): enforces 401/4
   });
   const testOwnerKey = "pm_live_test_quantgap_owner_v074";
   const quantgapStore = engine.stores.get("quantgap") || { handle: "quantgap", products: [] };
-  quantgapStore.ownerKeyHash = hashSecretSha256(testOwnerKey);
+  quantgapStore.ownerKeyHash = hashStoreOwnerKey(testOwnerKey);
   engine.stores.set("quantgap", quantgapStore);
 
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

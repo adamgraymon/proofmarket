@@ -1097,7 +1097,13 @@ export async function createProofMarketServer({
 
       return sendJson(res, 404, { ok: false, error: "ROUTE_NOT_FOUND", path: url.pathname });
     } catch (err) {
-      return sendJson(res, 400, { ok: false, error: "BAD_REQUEST", reason: err?.message || String(err) });
+      const safeReason =
+        err instanceof SyntaxError
+          ? "Malformed JSON request body."
+          : err?.message === "Request body too large."
+            ? "Request body exceeds maximum allowed size."
+            : "Invalid request payload.";
+      return sendJson(res, 400, { ok: false, error: "BAD_REQUEST", reason: safeReason });
     }
   });
 
