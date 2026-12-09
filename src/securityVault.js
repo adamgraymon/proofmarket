@@ -175,6 +175,15 @@ export function verifyStoreOwnerKey(candidateKey, expectedHash) {
   return false;
 }
 
+export function verifyLegacyTokenDigest(rawToken, expectedHexDigest) {
+  const tok = String(rawToken || "").trim();
+  const exp = String(expectedHexDigest || "").trim().toLowerCase();
+  if (!tok || !/^[0-9a-f]{64}$/.test(exp)) return false;
+  const computed = crypto.createHash("sha256").update(tok, "utf8").digest();
+  const expected = Buffer.from(exp, "hex");
+  return computed.length === expected.length && crypto.timingSafeEqual(computed, expected);
+}
+
 export class IpRateLimiter {
   constructor({ maxTrackedKeys = 2000 } = {}) {
     this.buckets = new Map();

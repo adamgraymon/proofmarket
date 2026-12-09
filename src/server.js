@@ -42,6 +42,8 @@ import {
   SECURITY_HEADERS,
   extractClientIp,
   getVaultKeyStatus,
+  hashStoreOwnerKey,
+  verifyLegacyTokenDigest,
   verifyStoreOwnerKey,
 } from "./securityVault.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
@@ -369,20 +371,26 @@ export async function createProofMarketServer({
         if (!rawStore?.ownerKeyHash) {
           return sendJson(res, 404, { ok: false, error: "QUANTGAP_STORE_NOT_READY" });
         }
-        const providedKey = String(req.headers["x-store-owner-key"] || "").trim();
-        if (!providedKey) {
+        const providedToken = String(req.headers["x-store-owner-key"] || "").trim();
+        if (!providedToken) {
           return sendJson(res, 401, {
             ok: false,
             error: "STORE_OWNER_KEY_REQUIRED",
             reason: "Provide @quantgap owner key in x-store-owner-key header.",
           });
         }
-        if (!verifyStoreOwnerKey(providedKey, rawStore.ownerKeyHash)) {
+        const scryptOk = verifyStoreOwnerKey(providedToken, rawStore.ownerKeyHash);
+        const legacyOk = !scryptOk && verifyLegacyTokenDigest(providedToken, rawStore.ownerKeyHash);
+        if (!scryptOk && !legacyOk) {
           return sendJson(res, 403, {
             ok: false,
             error: "INVALID_STORE_OWNER_KEY",
             reason: "Provided key does not match @quantgap store owner.",
           });
+        }
+        if (legacyOk) {
+          rawStore.ownerKeyHash = hashStoreOwnerKey(providedToken);
+          await engine.saveToDisk("quantgap");
         }
         const body = await readJsonBody(req);
         const saved = await savePrivateQuantGapSnapshot(body, { fetchImpl });
