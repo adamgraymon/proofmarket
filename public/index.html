@@ -1059,12 +1059,12 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
                   <button class="btn" onclick="payQuantGapSelectedWithWallet('PASS_24H')">Pay $0.30 (25-Gap · 24h)</button>
                   <button class="btn btn-ghost" onclick="requestQuote('quantgap', document.getElementById('gapUnlockProduct')?.value || '${esc(defaultUnlockProd)}')">Mobile / Agent Quote</button>
                 </div>
-                ${renderSavedPassShortcut("quantgap", "gapUnlockOutput")}
-                <details style="margin-top:8px;">
-                  <summary>Already paid manually or have a pm_pass_* key?</summary>
+                <div id="savedPassBar_quantgap">${renderSavedPassShortcut("quantgap", "gapUnlockOutput")}</div>
+                <details id="gapManualRedeemDetails" style="margin-top:8px;">
+                  <summary style="color:var(--text-muted);font-weight:600;">🔑 Have a <code>pm_pass_*</code> Access Key or Base TX hash? Click here to paste &amp; unlock</summary>
                   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
-                    <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:220px;" placeholder="Paste Base Mainnet txHash (0x...) or unique pm_pass_* key..." />
-                    <button class="btn" onclick="redeemQuantGapKeyOrTx()">Verify &amp; Unlock</button>
+                    <input class="input mono" id="gapUnlockInput" style="flex:1;min-width:220px;" placeholder="Paste pm_pass_* Access Key or Base Mainnet txHash (0x...)..." />
+                    <button class="btn btn-primary" onclick="redeemQuantGapKeyOrTx()">Unlock with Key / TX</button>
                   </div>
                 </details>
               </div>
@@ -1100,13 +1100,14 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       } catch {}
     }
 
-    function renderSavedPassShortcut(handle, outputElId, fallbackProductId = "quantgap-physical-macro-snapshot") {
+    function renderSavedPassShortcut(handle, outputElId, fallbackProductId = "quantgap-physical-macro-snapshot", remainingNote = "") {
       const saved = getSavedPassKey(handle);
       if (!saved) return "";
-      return `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 10px;border-radius:6px;background:var(--green-dim);border:1px solid var(--green-border);">
-        <span class="mono" style="font-size:11.5px;color:#4ade80;">Saved Key: ${esc(saved.slice(0, 18))}...</span>
-        <button class="btn btn-sm btn-primary" onclick="redeemSavedPassNow('${esc(handle)}','${esc(outputElId)}','${esc(fallbackProductId)}')">Unlock (0 Gas)</button>
-        <button class="btn btn-sm btn-ghost" onclick="copyText('${esc(saved)}', this)">Copy</button>
+      const remBadge = remainingNote ? ` <span class="pill pill-green">${esc(remainingNote)}</span>` : "";
+      return `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:9px 11px;border-radius:6px;background:var(--green-dim);border:1px solid var(--green-border);">
+        <span class="mono" style="font-size:11.5px;color:#4ade80;"><b>Active Access Key:</b> ${esc(saved.slice(0, 18))}...</span>${remBadge}
+        <button class="btn btn-sm btn-primary" onclick="redeemSavedPassNow('${esc(handle)}','${esc(outputElId)}','${esc(fallbackProductId)}')">Unlock Selected Ocean (0 Gas)</button>
+        <button class="btn btn-sm btn-ghost" onclick="copyText('${esc(saved)}', this)">Copy Key</button>
       </div>`;
     }
 
@@ -1135,15 +1136,28 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       if (data?.issuedAccessPass?.accessPassKey) {
         savePassKey(handle, data.issuedAccessPass.accessPassKey);
       }
+      const rem = data?.issuedAccessPass?.remainingCalls ?? data?.accessPass?.remainingCalls;
+      const maxC = data?.issuedAccessPass?.maxCalls ?? data?.accessPass?.maxCalls;
+      const remNote = rem !== undefined && maxC !== undefined ? `${rem}/${maxC} unlocks left` : "";
+      const bar = document.getElementById(`savedPassBar_${String(handle || "").toLowerCase()}`);
+      if (bar) {
+        bar.innerHTML = renderSavedPassShortcut(handle, out.id || "gapUnlockOutput", "quantgap-physical-macro-snapshot", remNote);
+      }
       const passBanner = data?.issuedAccessPass?.accessPassKey
         ? `<div class="status-box" style="border-color:var(--green-border);background:var(--green-dim);">
-            <b style="color:#4ade80;">Access Key Issued (${esc(data.issuedAccessPass.tier)} · ${esc(data.issuedAccessPass.remainingCalls)}/${esc(data.issuedAccessPass.maxCalls)} unlocks left)</b>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+            <b style="color:#4ade80;">Access Key Issued &amp; Auto-Saved (${esc(data.issuedAccessPass.tier)} · ${esc(data.issuedAccessPass.remainingCalls)}/${esc(data.issuedAccessPass.maxCalls)} unlocks left)</b>
+            <div class="muted" style="font-size:11.5px;margin-top:4px;">Your key is now active in this browser. Pick any Ocean in the dropdown above and click <b>Unlock Selected Ocean (0 Gas)</b>, or paste it into <b>Have a pm_pass_* Access Key</b> on any device.</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
               <code class="mono" style="font-size:12.5px;">${esc(data.issuedAccessPass.accessPassKey)}</code>
-              <button class="btn btn-sm btn-primary" onclick="copyText('${esc(data.issuedAccessPass.accessPassKey)}', this)">Copy Key</button>
+              <button class="btn btn-sm btn-primary" onclick="redeemSavedPassNow('${esc(handle)}','${esc(out.id || "gapUnlockOutput")}')">Unlock Selected Ocean (0 Gas)</button>
+              <button class="btn btn-sm" onclick="copyText('${esc(data.issuedAccessPass.accessPassKey)}', this)">Copy Key</button>
             </div>
           </div>`
-        : "";
+        : data?.accessPass
+          ? `<div class="status-box" style="border-color:var(--green-border);background:var(--green-dim);">
+              <b style="color:#4ade80;">Unlocked via Access Pass (0 Gas · ${esc(data.accessPass.remainingCalls)}/${esc(data.accessPass.maxCalls)} unlocks left)</b>
+            </div>`
+          : "";
       out.innerHTML = `${passBanner}<div class="codebox mono" style="margin-top:8px;max-height:360px;overflow:auto;">${esc(JSON.stringify(data, null, 2))}</div>`;
     }
 
