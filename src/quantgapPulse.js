@@ -119,6 +119,7 @@ export function buildFreeQuantGapPulse(doc, { storeBaseUrl = "https://proofmarke
   const brent = spreads.brent_vs_wti_spread || {};
   const rbob = spreads.rbob_gasoline_vs_wti_crack || {};
   const secList = Array.isArray(t.sec_edgar_form4_pulse_14d) ? t.sec_edgar_form4_pulse_14d : [];
+  const alphaComposite = t.proprietary_alpha_composite || null;
 
   const generatedMs = t.generated_at_utc ? Date.parse(t.generated_at_utc) : Number.NaN;
   const snapshotAgeSec = Number.isFinite(generatedMs)
@@ -175,6 +176,7 @@ export function buildFreeQuantGapPulse(doc, { storeBaseUrl = "https://proofmarke
     regimeSummary: {
       overallStatus: activeAnomaliesCount > 0 ? "ANOMALY_DETECTED" : eiaAvailable ? "NORMAL_REGIME" : "SOURCE_UNAVAILABLE",
       activeAnomaliesCount,
+      proprietaryAlphaTier: alphaComposite?.conviction_tier || null,
       brentWtiSpread: brentRegime,
       rbobWtiCrack: rbobRegime,
       cushingUtilizationPct: energy.cushing_utilization_pct ?? null,
@@ -209,7 +211,7 @@ export function buildFreeQuantGapPulse(doc, { storeBaseUrl = "https://proofmarke
       },
     },
     secForm4SignalFlags14d: secList.map((item) => ({
-      ticker: item.ticker || "REDACTED_IN_FREE_TIER",
+      sector: item.sector || "REDACTED_IN_FREE_TIER",
       form4Count14d: item.form4_count_14d ?? null,
       signal: item.signal || item.sector_signal || "SOURCE_UNAVAILABLE",
       openMarketCashBuyDetected:
@@ -222,8 +224,10 @@ export function buildFreeQuantGapPulse(doc, { storeBaseUrl = "https://proofmarke
       priceUsdc: 0.05,
       network: "base",
       unlocks: [
+        "proprietaryMultiOceanAlphaScore",
+        "volRegimeGatedSpreadSignals",
         "spotPricesAndUsdSpreads",
-        "secForm4InsiderNamesRolesAndUsdValues",
+        "secForm418TickerInsiderNamesRolesAndUsdValues",
         "vlccTankerFlowsPadd3JetFuelAndNatGas",
         "livePerpFundingAprByExchange",
       ],
