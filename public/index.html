@@ -1054,9 +1054,9 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
                     <option value="quantgap-ocean-insiders" ${defaultUnlockProd === "quantgap-ocean-insiders" ? "selected" : ""}>Ocean 3 · SEC Insiders</option>
                     <option value="quantgap-ocean-macro" ${defaultUnlockProd === "quantgap-ocean-macro" ? "selected" : ""}>Ocean 4 · Macro Treasuries</option>
                   </select>
-                  <button class="btn btn-primary" onclick="payQuantGapSelectedWithWallet('SINGLE_CALL')">Pay $0.05 (1 Gap)</button>
-                  <button class="btn" onclick="payQuantGapSelectedWithWallet('PASS_PACK_5')">Pay $0.15 (5-Gap · 24h)</button>
-                  <button class="btn" onclick="payQuantGapSelectedWithWallet('PASS_24H')">Pay $0.30 (25-Gap · 24h)</button>
+                  <button class="btn btn-primary" data-quantgap-tier="SINGLE_CALL" onclick="payQuantGapSelectedWithWallet('SINGLE_CALL')">Pay $0.05 (1 Gap)</button>
+                  <button class="btn" data-quantgap-tier="PASS_PACK_5" onclick="payQuantGapSelectedWithWallet('PASS_PACK_5')">Pay $0.15 (5-Gap · 24h)</button>
+                  <button class="btn" data-quantgap-tier="PASS_24H" onclick="payQuantGapSelectedWithWallet('PASS_24H')">Pay $0.30 (25-Gap · 24h)</button>
                   <button class="btn btn-ghost" onclick="requestQuote('quantgap', document.getElementById('gapUnlockProduct')?.value || '${esc(defaultUnlockProd)}')">Mobile / Agent Quote</button>
                 </div>
                 <div id="savedPassBar_quantgap">${renderSavedPassShortcut("quantgap", "gapUnlockOutput")}</div>
@@ -1127,6 +1127,9 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
     }
 
     function payQuantGapSelectedWithWallet(tier) {
+      document.querySelectorAll("[data-quantgap-tier]").forEach((btn) => {
+        btn.classList.toggle("btn-primary", btn.getAttribute("data-quantgap-tier") === tier);
+      });
       const prodId = document.getElementById("gapUnlockProduct")?.value || "quantgap-physical-macro-snapshot";
       return payWithCryptoWallet({ handle: "quantgap", productId: prodId, tier, outputElId: "gapUnlockOutput" });
     }
