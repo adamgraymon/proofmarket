@@ -384,15 +384,17 @@ export async function fetchQuantGapBlindGapRadar({
     storeBaseUrl,
   });
 
-  // Automatically commit 4-Ocean snapshot into the 24h encrypted Commit-Reveal Hall of Proof
+  // Automatically commit 4-Ocean snapshot into the encrypted Commit-Reveal Hall of Proof
+  // (non-blocking once archive is already populated so UI loads All 4 Oceans immediately)
   if (radar.filterOcean === "ALL" && radar.gapDetected) {
-    try {
-      await defaultGapProofArchive.commitLiveGapSnapshot({
+    const commitPromise = defaultGapProofArchive
+      .commitLiveGapSnapshot({
         radar,
         unlockedOceans: allFour.unlockedOceans,
-      });
-    } catch {
-      /* non-fatal */
+      })
+      .catch(() => {});
+    if (defaultGapProofArchive.records.length === 0) {
+      await commitPromise;
     }
   }
 

@@ -901,11 +901,11 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         ${
           store.handle === "quantgap"
             ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
-                <button class="btn btn-primary btn-sm" onclick="loadQuantGapBlindRadar('ALL')">All 4 Oceans (Live)</button>
-                <button class="btn btn-sm" onclick="loadQuantGapBlindRadar('OCEAN_CRYPTO')">Ocean 1 · Crypto</button>
-                <button class="btn btn-sm" onclick="loadQuantGapBlindRadar('OCEAN_ENERGY')">Ocean 2 · Energy &amp; CFTC</button>
-                <button class="btn btn-sm" onclick="loadQuantGapBlindRadar('OCEAN_INSIDERS')">Ocean 3 · SEC Insiders</button>
-                <button class="btn btn-sm" onclick="loadQuantGapBlindRadar('OCEAN_MACRO')">Ocean 4 · Macro Treasuries</button>
+                <button class="btn btn-primary btn-sm" data-ocean-tab="ALL" onclick="loadQuantGapBlindRadar('ALL')">All 4 Oceans (Live)</button>
+                <button class="btn btn-sm" data-ocean-tab="OCEAN_CRYPTO" onclick="loadQuantGapBlindRadar('OCEAN_CRYPTO')">Ocean 1 · Crypto</button>
+                <button class="btn btn-sm" data-ocean-tab="OCEAN_ENERGY" onclick="loadQuantGapBlindRadar('OCEAN_ENERGY')">Ocean 2 · Energy &amp; CFTC</button>
+                <button class="btn btn-sm" data-ocean-tab="OCEAN_INSIDERS" onclick="loadQuantGapBlindRadar('OCEAN_INSIDERS')">Ocean 3 · SEC Insiders</button>
+                <button class="btn btn-sm" data-ocean-tab="OCEAN_MACRO" onclick="loadQuantGapBlindRadar('OCEAN_MACRO')">Ocean 4 · Macro Treasuries</button>
                 <button class="btn btn-sm btn-ghost" onclick="loadQuantGapHallOfProof()">Hall of Proof (SHA-256)</button>
                 <button class="btn btn-sm btn-ghost" onclick="loadQuantGapFreePulse()">Free Macro Pulse</button>
               </div>
@@ -977,24 +977,33 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
         </div>
       `;
       if (store.handle === "quantgap") {
-        loadQuantGapBlindRadar("ALL", true);
-        loadQuantGapHallOfProof(true);
+        loadQuantGapBlindRadar("ALL", true).finally(() => loadQuantGapHallOfProof(true));
       }
     }
 
-    async function loadQuantGapBlindRadar(filterOcean = "ALL", isAutoLoad = false) {
+    let __quantgapRadarReqSeq = 0;
+
+    async function loadQuantGapBlindRadar(filterOcean = "ALL", isAutoLoad = false, attempt = 1) {
       const box = document.getElementById("quantgapRadarBox");
       if (!box) return;
       const oc = String(filterOcean || "ALL").toUpperCase();
-      box.innerHTML = `<div class="panel"><div class="panel-body muted">Scanning live 4-Ocean feed (${esc(oc)})...</div></div>`;
+      document.querySelectorAll("[data-ocean-tab]").forEach((btn) => {
+        btn.classList.toggle("btn-primary", btn.getAttribute("data-ocean-tab") === oc);
+      });
+      const reqId = ++__quantgapRadarReqSeq;
+      box.innerHTML = `<div class="panel"><div class="panel-body muted">Scanning live 4-Ocean feed (${esc(oc)})${attempt > 1 ? ` · retry ${attempt}` : ""}...</div></div>`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 14000);
       try {
         const params = new URLSearchParams();
         if (oc && oc !== "ALL") params.set("ocean", oc);
         if (isAutoLoad) params.set("autoload", "1");
         const q = params.toString() ? `?${params.toString()}` : "";
-        const d = await fetch(`/api/quantgap/gap-radar${q}`).then((r) => r.json());
+        const resp = await fetch(`/api/quantgap/gap-radar${q}`, { signal: ctrl.signal });
+        const d = await resp.json();
+        if (reqId !== __quantgapRadarReqSeq) return;
         if (!d.ok) {
-          box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)}</div>`;
+          box.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(d.reason || d.error)} <button class="btn btn-sm" style="margin-left:8px;" onclick="loadQuantGapBlindRadar('${esc(oc)}')">Retry</button></div>`;
           return;
         }
         const sigs = Array.isArray(d.blindSignals) ? d.blindSignals : [];
@@ -1073,7 +1082,14 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
           </div>
         `;
       } catch (err) {
-        box.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
+        if (reqId !== __quantgapRadarReqSeq) return;
+        if (attempt < 2) {
+          clearTimeout(timer);
+          return loadQuantGapBlindRadar(oc, isAutoLoad, attempt + 1);
+        }
+        box.innerHTML = `<div class="status-box"><span class="pill pill-amber">FEED DELAY</span> ${esc(err?.name === "AbortError" ? "Live feed timed out while warming up." : err.message)} <button class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="loadQuantGapBlindRadar('${esc(oc)}')">Retry Now</button></div>`;
+      } finally {
+        clearTimeout(timer);
       }
     }
 
