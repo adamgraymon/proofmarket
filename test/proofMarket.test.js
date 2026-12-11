@@ -29,6 +29,7 @@ import {
   computePermissionlessOnChainPerpGaps,
   encodeErc20TransferCalldata,
   extractTxHashFromXPaymentHeader,
+  generateCdpBearerJwt,
   parseX402Eip3009PaymentHeader,
   verifyAndSettleWithX402Facilitator,
   verifyBaseMainnetErc8183JobFunded,
@@ -1086,4 +1087,86 @@ test("Hyperliquid Whales ($0.005): strict liquidationPx:null handling (never 0),
   assert.equal(pJson.deliverable.productId, "quantgap-hyperliquid-whales-micro");
   assert.equal(pJson.deliverable.sampleTransparency.trackedVaultsCount, 16);
   assert.ok(pJson.deliverable.sampleTransparency.positionsWithNullLiquidationPxCount >= 1);
+});
+
+test("Zero-dependency Coinbase CDP JWT signer (Ed25519 EdDSA + EC P-256 ES256) & auto Mainnet facilitator routing", async () => {
+  // 1. Ed25519 64-byte base64 key (seed + pub)
+  const edPair = crypto.generateKeyPairSync("ed25519");
+  const edJwk = edPair.privateKey.export({ format: "jwk" });
+  const ed64 = Buffer.concat([Buffer.from(edJwk.d, "base64url"), Buffer.from(edJwk.x, "base64url")]).toString("base64");
+  const edJwt = generateCdpBearerJwt({
+    apiKeyId: "test-ed-key-id",
+    apiKeySecret: ed64,
+    requestMethod: "POST",
+    requestHost: "api.cdp.coinbase.com",
+    requestPath: "/platform/v2/x402/verify",
+  });
+  const [eh, ep, es] = edJwt.split(".");
+  const edHeader = JSON.parse(Buffer.from(eh, "base64url").toString("utf8"));
+  const edClaims = JSON.parse(Buffer.from(ep, "base64url").toString("utf8"));
+  assert.equal(edHeader.alg, "EdDSA");
+  assert.equal(edHeader.kid, "test-ed-key-id");
+  assert.equal(edClaims.iss, "cdp");
+  assert.deepEqual(edClaims.uris, ["POST api.cdp.coinbase.com/platform/v2/x402/verify"]);
+  assert.equal(crypto.verify(null, Buffer.from(`${eh}.${ep}`), edPair.publicKey, Buffer.from(es, "base64url")), true);
+
+  // 2. EC P-256 PEM key (ES256 IEEE P1363)
+  const ecPair = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const ecPem = ecPair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const ecJwt = generateCdpBearerJwt({
+    apiKeyId: "test-ec-key-id",
+    apiKeySecret: ecPem.replace(/\n/g, "\\n"),
+    requestMethod: "POST",
+    requestHost: "api.cdp.coinbase.com",
+    requestPath: "/platform/v2/x402/settle",
+  });
+  const [ch, cp, cs] = ecJwt.split(".");
+  assert.equal(JSON.parse(Buffer.from(ch, "base64url").toString("utf8")).alg, "ES256");
+  assert.equal(
+    crypto.verify("sha256", Buffer.from(`${ch}.${cp}`), { key: ecPair.publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(cs, "base64url")),
+    true
+  );
+
+  // 3. Auto-routes to Coinbase CDP Mainnet Facilitator with fresh Bearer JWTs on /verify and /settle
+  const seenCalls = [];
+  const mockCdp = async (url, opts) => {
+    seenCalls.push({ url: String(url), auth: opts?.headers?.Authorization || "" });
+    if (String(url).endsWith("/verify")) return { ok: true, status: 200, json: async () => ({ isValid: true }) };
+    if (String(url).endsWith("/settle")) return { ok: true, status: 200, json: async () => ({ success: true, transaction: `0x${"77".repeat(32)}` }) };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const wallet = "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4";
+  const hdr = Buffer.from(
+    JSON.stringify({
+      x402Version: 1,
+      scheme: "exact",
+      network: "base",
+      payload: {
+        signature: `0x${"44".repeat(65)}`,
+        authorization: {
+          from: "0x59986E581D01a1c4bD106D062A8fe9ac41c2EEe4",
+          to: wallet,
+          value: "5000",
+          validAfter: "0",
+          validBefore: "9999999999",
+          nonce: `0x${"04".repeat(32)}`,
+        },
+      },
+    }),
+    "utf8"
+  ).toString("base64");
+  const res = await verifyAndSettleWithX402Facilitator({
+    rawPaymentHeader: hdr,
+    expectedRecipient: wallet,
+    unitPriceUsdc: 0.005,
+    cdpApiKeyId: "test-ed-key-id",
+    cdpApiKeySecret: ed64,
+    fetchImpl: mockCdp,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(seenCalls.length, 2);
+  assert.equal(seenCalls[0].url, "https://api.cdp.coinbase.com/platform/v2/x402/verify");
+  assert.equal(seenCalls[1].url, "https://api.cdp.coinbase.com/platform/v2/x402/settle");
+  assert.ok(seenCalls[0].auth.startsWith("Bearer ") && seenCalls[1].auth.startsWith("Bearer "));
+  assert.notEqual(seenCalls[0].auth, seenCalls[1].auth, "Each CDP request must sign a unique URI-scoped JWT");
 });

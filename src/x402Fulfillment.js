@@ -32,8 +32,96 @@ export const BASE_MAINNET_RPC_DEFAULT = "https://mainnet.base.org";
 export const BASE_MAINNET_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 export const BASE_MAINNET_USDC_CHECKSUM = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const DEFAULT_X402_FACILITATOR_URL = "https://x402.org/facilitator";
+export const CDP_MAINNET_X402_FACILITATOR_URL = "https://api.cdp.coinbase.com/platform/v2/x402";
 export const ERC20_TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+/**
+ * Generates an official Coinbase Developer Platform (CDP) REST Bearer JWT using native node:crypto
+ * (zero third-party dependencies). Supports both Ed25519 (base64 64-byte) and EC P-256 PEM (ES256).
+ */
+export function generateCdpBearerJwt({
+  apiKeyId,
+  apiKeySecret,
+  requestMethod = "POST",
+  requestHost = "api.cdp.coinbase.com",
+  requestPath = "/platform/v2/x402/verify",
+  expiresIn = 120,
+  nowSec = Math.floor(Date.now() / 1000),
+} = {}) {
+  const kid = String(apiKeyId || "").trim();
+  const rawSecret = String(apiKeySecret || "").trim().replace(/\\n/g, "\n");
+  if (!kid || !rawSecret) {
+    throw new Error("CDP_API_KEY_ID and CDP_API_KEY_SECRET are required to sign CDP JWTs.");
+  }
+
+  const nonceHex = crypto.randomBytes(16).toString("hex");
+  const uri = `${String(requestMethod).toUpperCase()} ${requestHost}${requestPath}`;
+  const payloadObj = {
+    sub: kid,
+    iss: "cdp",
+    iat: nowSec,
+    nbf: nowSec,
+    exp: nowSec + Number(expiresIn || 120),
+    uris: [uri],
+  };
+
+  let alg = "";
+  let keyObj = null;
+
+  if (rawSecret.includes("-----BEGIN")) {
+    alg = "ES256";
+    keyObj = crypto.createPrivateKey({ key: rawSecret, format: "pem" });
+  } else {
+    const decoded = Buffer.from(rawSecret, "base64");
+    if (decoded.length !== 64) {
+      throw new Error("Unsupported CDP_API_KEY_SECRET format (expected 64-byte base64 Ed25519 key or EC PEM).");
+    }
+    alg = "EdDSA";
+    const seed = decoded.subarray(0, 32);
+    const pub = decoded.subarray(32, 64);
+    keyObj = crypto.createPrivateKey({
+      key: {
+        kty: "OKP",
+        crv: "Ed25519",
+        d: seed.toString("base64url"),
+        x: pub.toString("base64url"),
+      },
+      format: "jwk",
+    });
+  }
+
+  const headerB64 = Buffer.from(JSON.stringify({ alg, kid, typ: "JWT", nonce: nonceHex }), "utf8").toString("base64url");
+  const payloadB64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
+  const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "utf8");
+
+  const sigBuf =
+    alg === "EdDSA"
+      ? crypto.sign(null, signingInput, keyObj)
+      : crypto.sign("sha256", signingInput, { key: keyObj, dsaEncoding: "ieee-p1363" });
+
+  return `${headerB64}.${payloadB64}.${sigBuf.toString("base64url")}`;
+}
+
+export function getActiveX402FacilitatorConfig() {
+  const cdpKeyId = String(process.env.CDP_API_KEY_ID || "").trim();
+  const cdpKeySecret = String(process.env.CDP_API_KEY_SECRET || "").trim();
+  const cdpConfigured = Boolean(cdpKeyId && cdpKeySecret);
+  const explicitUrl = String(process.env.X402_FACILITATOR_URL || "").trim();
+  const activeUrl = explicitUrl || (cdpConfigured ? CDP_MAINNET_X402_FACILITATOR_URL : DEFAULT_X402_FACILITATOR_URL);
+  const mode = cdpConfigured
+    ? "COINBASE_CDP_MAINNET_JWT"
+    : explicitUrl
+      ? "CUSTOM_FACILITATOR"
+      : "PUBLIC_X402_ORG_DEFAULT";
+  return {
+    activeUrl: activeUrl.replace(/\/+$/, ""),
+    mode,
+    cdpCredentialsConfigured: cdpConfigured,
+    eip3009ExactSupported: true,
+    directBaseTxHashFallback: true,
+  };
+}
 
 const REDIS_USED_TX_KEY = "proofmarket:x402:used-txs:v1";
 const REDIS_PASSES_KEY = "proofmarket:x402:passes:v1";
@@ -233,8 +321,10 @@ export async function verifyAndSettleWithX402Facilitator({
   expectedRecipient,
   unitPriceUsdc,
   paymentRequirements,
-  facilitatorUrl = process.env.X402_FACILITATOR_URL || DEFAULT_X402_FACILITATOR_URL,
+  facilitatorUrl = "",
   facilitatorAuthHeader = process.env.X402_FACILITATOR_AUTH_HEADER || "",
+  cdpApiKeyId = process.env.CDP_API_KEY_ID || "",
+  cdpApiKeySecret = process.env.CDP_API_KEY_SECRET || "",
   fetchImpl = fetch,
   timeoutMs = 15000,
 } = {}) {
@@ -269,11 +359,33 @@ export async function verifyAndSettleWithX402Facilitator({
     };
   }
 
-  const cleanBase = String(facilitatorUrl || DEFAULT_X402_FACILITATOR_URL).trim().replace(/\/+$/, "");
-  const headers = {
-    "Content-Type": "application/json",
-    "User-Agent": "ProofMarket-x402-Facilitator-Client/1.0",
-    ...(facilitatorAuthHeader ? { Authorization: facilitatorAuthHeader.trim() } : {}),
+  const hasCdpCreds = Boolean(String(cdpApiKeyId || "").trim() && String(cdpApiKeySecret || "").trim());
+  const resolvedBase =
+    String(facilitatorUrl || process.env.X402_FACILITATOR_URL || "").trim() ||
+    (hasCdpCreds ? CDP_MAINNET_X402_FACILITATOR_URL : DEFAULT_X402_FACILITATOR_URL);
+  const cleanBase = resolvedBase.replace(/\/+$/, "");
+
+  const buildHeadersForAction = (action) => {
+    const baseHeaders = {
+      "Content-Type": "application/json",
+      "User-Agent": "ProofMarket-x402-Facilitator-Client/1.1",
+    };
+    if (String(facilitatorAuthHeader || "").trim()) {
+      baseHeaders.Authorization = String(facilitatorAuthHeader).trim();
+      return baseHeaders;
+    }
+    if (hasCdpCreds) {
+      const targetUrl = new URL(`${cleanBase}/${action}`);
+      const jwt = generateCdpBearerJwt({
+        apiKeyId: cdpApiKeyId,
+        apiKeySecret: cdpApiKeySecret,
+        requestMethod: "POST",
+        requestHost: targetUrl.host,
+        requestPath: targetUrl.pathname,
+      });
+      baseHeaders.Authorization = `Bearer ${jwt}`;
+    }
+    return baseHeaders;
   };
 
   // Match the exact option from accepts[] if available, otherwise fall back to singleCall requirements
@@ -297,7 +409,7 @@ export async function verifyAndSettleWithX402Facilitator({
   try {
     const vResp = await fetchImpl(`${cleanBase}/verify`, {
       method: "POST",
-      headers,
+      headers: buildHeadersForAction("verify"),
       body: bodyPayload,
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -321,7 +433,7 @@ export async function verifyAndSettleWithX402Facilitator({
   try {
     const sResp = await fetchImpl(`${cleanBase}/settle`, {
       method: "POST",
-      headers,
+      headers: buildHeadersForAction("settle"),
       body: bodyPayload,
       signal: AbortSignal.timeout(timeoutMs),
     });

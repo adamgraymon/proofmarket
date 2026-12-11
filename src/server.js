@@ -58,7 +58,6 @@ import {
 } from "./baseOnchainBuilders.js";
 import {
   BASE_MAINNET_USDC_CHECKSUM,
-  DEFAULT_X402_FACILITATOR_URL,
   X402FulfillmentLedger,
   buildStandardX402Challenge,
   buildUnlockedProductDeliverable,
@@ -67,6 +66,7 @@ import {
   computePermissionlessOnChainPerpGaps,
   extractTxHashFromXPaymentHeader,
   fetchRealtimeCryptoOverlay,
+  getActiveX402FacilitatorConfig,
   parseX402Eip3009PaymentHeader,
   verifyAndSettleWithX402Facilitator,
   verifyBaseMainnetErc8183JobFunded,
@@ -421,6 +421,7 @@ export async function createProofMarketServer({
           vaultKeyStatus: getVaultKeyStatus(),
           x402AutoFulfillment: "BASE_MAINNET_USDC_HYBRID_PASSES_V1",
           x402AntiReplay: "INFLIGHT_LOCK_PLUS_REDIS_HSETNX",
+          x402Facilitator: getActiveX402FacilitatorConfig(),
           baseBuilderAttribution: getBaseBuilderAttributionMeta(),
           erc8183EscrowSupport: {
             contract: ERC8183_ESCROW_CONTRACT_BASE,
@@ -1242,11 +1243,7 @@ export async function createProofMarketServer({
               "PASS_24H (6x unit price -> 25x unit credit balance / 24h)",
             ],
           },
-          x402Facilitator: {
-            eip3009ExactSupported: true,
-            defaultFacilitatorUrl: process.env.X402_FACILITATOR_URL || DEFAULT_X402_FACILITATOR_URL,
-            directBaseTxHashFallback: true,
-          },
+          x402Facilitator: getActiveX402FacilitatorConfig(),
           sampleUnlockedPreview: `${baseUrl}/api/quantgap/sample-unlocked`,
           resources,
         });
