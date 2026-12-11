@@ -1069,6 +1069,11 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
                   <button class="btn btn-ghost" onclick="requestQuote('quantgap', document.getElementById('gapUnlockProduct')?.value || '${esc(defaultUnlockProd)}')">Mobile / Agent Quote</button>
                   <button class="btn btn-ghost" onclick="previewQuantGapSampleUnlocked()">Inspect Sample v2.0 JSON (Free)</button>
                 </div>
+                <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <span class="mono" style="font-size:11.5px;color:#4ade80;font-weight:700;">⚡ Atomic $0.005 Gasless (CDP x402 EIP-3009 · 0 ETH Gas):</span>
+                  <button class="btn btn-sm" style="border-color:var(--green-border);color:#4ade80;" onclick="payMicroEip3009('/api/quantgap/micro/crypto-funding', 'Crypto Perp Funding')">Pay $0.005 · Crypto Funding</button>
+                  <button class="btn btn-sm" style="border-color:var(--green-border);color:#4ade80;" onclick="payMicroEip3009('/api/quantgap/micro/hyperliquid-whales', 'Hyperliquid Whales')">Pay $0.005 · Hyperliquid Whales</button>
+                </div>
                 <div id="savedPassBar_quantgap">${renderSavedPassShortcut("quantgap", "gapUnlockOutput")}</div>
                 <details id="gapManualRedeemDetails" style="margin-top:8px;">
                   <summary style="color:var(--text-muted);font-weight:600;">🔑 Have a <code>pm_pass_*</code> Access Key or Base TX hash? Click here to paste &amp; unlock</summary>
@@ -1141,6 +1146,111 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       });
       const data = await resp.json();
       renderFulfillmentResult(out, handle, data);
+    }
+
+    async function payMicroEip3009(endpointPath, label) {
+      const out = document.getElementById("gapUnlockOutput");
+      if (!out) return;
+      if (!window.ethereum) {
+        out.innerHTML = `<div class="status-box"><span class="pill pill-amber">NO WALLET</span> Install MetaMask / Coinbase Wallet / Rabby on Base Mainnet to sign gasless EIP-3009 ($0.005 USDC).</div>`;
+        return;
+      }
+      try {
+        out.innerHTML = `<div class="status-box muted">1/4 Fetching x402 $0.005 quote for ${esc(label)}...</div>`;
+        const qResp = await fetch(endpointPath);
+        const q402 = await qResp.json();
+        const opt = q402?.accepts?.[0];
+        if (!opt?.payTo || !opt?.maxAmountRequired) {
+          throw new Error("Unexpected x402 challenge response from server.");
+        }
+        out.innerHTML = `<div class="status-box muted">2/4 Connecting wallet &amp; switching to Base Mainnet (Chain 8453)...</div>`;
+        const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+        const from = accounts?.[0];
+        if (!from) throw new Error("No wallet account selected.");
+        if (from.toLowerCase() === String(opt.payTo).toLowerCase()) {
+          throw new Error("Switch to a buyer wallet different from the store payout address (Coinbase CDP blocks self-send).");
+        }
+        try {
+          await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x2105" }] });
+        } catch (swErr) {
+          if (swErr?.code === 4902) {
+            await window.ethereum.request({
+              method: "wallet_addEthereumChain",
+              params: [{ chainId: "0x2105", chainName: "Base", rpcUrls: ["https://mainnet.base.org"], nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, blockExplorerUrls: ["https://basescan.org"] }],
+            });
+          } else {
+            throw swErr;
+          }
+        }
+        const nowSec = Math.floor(Date.now() / 1000);
+        const validAfter = String(nowSec - 60);
+        const validBefore = String(nowSec + 300);
+        const rand = new Uint8Array(32);
+        crypto.getRandomValues(rand);
+        const nonce = "0x" + Array.from(rand).map((b) => b.toString(16).padStart(2, "0")).join("");
+        const typedData = {
+          types: {
+            EIP712Domain: [
+              { name: "name", type: "string" },
+              { name: "version", type: "string" },
+              { name: "chainId", type: "uint256" },
+              { name: "verifyingContract", type: "address" },
+            ],
+            TransferWithAuthorization: [
+              { name: "from", type: "address" },
+              { name: "to", type: "address" },
+              { name: "value", type: "uint256" },
+              { name: "validAfter", type: "uint256" },
+              { name: "validBefore", type: "uint256" },
+              { name: "nonce", type: "bytes32" },
+            ],
+          },
+          primaryType: "TransferWithAuthorization",
+          domain: {
+            name: "USD Coin",
+            version: "2",
+            chainId: 8453,
+            verifyingContract: opt.asset || "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          },
+          message: {
+            from,
+            to: opt.payTo,
+            value: String(opt.maxAmountRequired),
+            validAfter,
+            validBefore,
+            nonce,
+          },
+        };
+        out.innerHTML = `<div class="status-box muted">3/4 Sign gasless EIP-3009 authorization ($0.005 USDC · 0 ETH gas) in your wallet...</div>`;
+        const signature = await window.ethereum.request({
+          method: "eth_signTypedData_v4",
+          params: [from, JSON.stringify(typedData)],
+        });
+        const xPaymentObj = {
+          x402Version: 1,
+          scheme: "exact",
+          network: "base",
+          payload: {
+            signature,
+            authorization: { from, to: opt.payTo, value: String(opt.maxAmountRequired), validAfter, validBefore, nonce },
+          },
+        };
+        const headerB64 = btoa(JSON.stringify(xPaymentObj));
+        out.innerHTML = `<div class="status-box muted">4/4 Settling gasless via Coinbase CDP Facilitator on Base Mainnet...</div>`;
+        const paidResp = await fetch(endpointPath, { headers: { "X-PAYMENT": headerB64, Accept: "application/json" } });
+        const paidData = await paidResp.json();
+        if (!paidResp.ok || !paidData.ok) {
+          out.innerHTML = `<div class="status-box"><span class="pill pill-red">HTTP ${paidResp.status}</span> ${esc(paidData.reason || paidData.error || "Settlement failed")}</div><pre>${esc(JSON.stringify(paidData, null, 2))}</pre>`;
+          return;
+        }
+        const tx = paidData?.paymentReceipt?.txHash || "";
+        const txLink = tx ? `<a href="https://basescan.org/tx/${esc(tx)}" target="_blank" rel="noopener" style="color:#4ade80;">${esc(tx.slice(0, 18))}...</a>` : "";
+        out.innerHTML = `<div class="status-box" style="border-color:var(--green-border);background:var(--green-dim);margin-bottom:8px;">
+          <b style="color:#4ade80;">✓ Settled via Coinbase CDP Facilitator ($0.005 USDC · 0 ETH Gas)</b> ${txLink ? `· BaseScan TX: ${txLink}` : ""}
+        </div><pre>${esc(JSON.stringify(paidData, null, 2))}</pre>`;
+      } catch (err) {
+        out.innerHTML = `<div class="status-box"><span class="pill pill-red">X402 ERROR</span> ${esc(err?.message || "Cancelled or failed")}</div>`;
+      }
     }
 
     async function previewQuantGapSampleUnlocked() {
