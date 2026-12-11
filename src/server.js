@@ -28,6 +28,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultGapProofArchive } from "./gapProofArchive.js";
+import { fetchHyperliquidWhalesLive } from "./hyperliquidWhales.js";
 import { ProofMarketMetricsStore } from "./metricsStore.js";
 import { runProofMarketRedTeamBenchmark } from "./proofMarketRedTeam.js";
 import {
@@ -915,6 +916,221 @@ export async function createProofMarketServer({
         );
       }
 
+      // Atomic $0.005 USDC x402 Micro-Endpoint #2: Live Hyperliquid Top-Whale Net Positioning & Liquidation Clusters (45s cache)
+      if (
+        (req.method === "GET" || req.method === "POST") &&
+        url.pathname === "/api/quantgap/micro/hyperliquid-whales"
+      ) {
+        if (!enforceRateLimit("x402-micro-whales", 120, 5 * 60_000)) return;
+        const body = req.method === "POST" ? await readJsonBody(req) : {};
+        const quantgapStore = engine.getStore("quantgap", baseUrl);
+        if (!quantgapStore) return sendJson(res, 404, { ok: false, error: "STORE_NOT_FOUND" });
+
+        const MICRO_PRICE_USDC = 0.005;
+        const MICRO_COST_UNITS = 5000;
+        const rawXPayment = String(req.headers["x-payment"] || req.headers["payment-signature"] || "").trim();
+        const paymentTxHash =
+          body?.paymentTxHash ||
+          req.headers["x-payment-tx-hash"] ||
+          extractTxHashFromXPaymentHeader(rawXPayment) ||
+          "";
+        const accessPassKey = body?.accessPassKey || req.headers["x-access-pass-key"] || "";
+
+        const challenge = buildStandardX402Challenge({
+          resourceUrl: `${baseUrl}/api/quantgap/micro/hyperliquid-whales`,
+          productTitle: "QuantGap Hyperliquid Top-Whale Net Bias & Liquidation Clusters (16 Tracked Vaults · 45s Cache)",
+          productId: "quantgap-hyperliquid-whales-micro",
+          storeHandle: "quantgap",
+          unitPriceUsdc: MICRO_PRICE_USDC,
+          payTo: quantgapStore.payoutWalletUsdc,
+          httpMethod: req.method,
+          bazaarMeta: {
+            category: "hyperliquid_whales_and_liquidations",
+            tags: ["x402", "base", "usdc", "hyperliquid", "whales", "liquidations", "positioning", "micro-0.005"],
+            outputSchema: {
+              type: "object",
+              properties: {
+                ok: { type: "boolean" },
+                deliverableSha256: { type: "string" },
+                deliverable: {
+                  type: "object",
+                  properties: {
+                    sampleTransparency: { type: "object" },
+                    marketSummary: { type: "object" },
+                    byAsset: { type: "array" },
+                    nearestLiquidationTargets: { type: "array" },
+                  },
+                },
+              },
+            },
+          },
+        });
+
+        const cleanPass = String(accessPassKey || "").trim();
+        const cleanTx = String(paymentTxHash || "").trim();
+        const eip3009 = parseX402Eip3009PaymentHeader(rawXPayment);
+
+        if (!cleanPass && !cleanTx && !eip3009) {
+          metrics.record("x402PaywallHits", { isOperatorTest });
+          const hdr = Buffer.from(JSON.stringify({ x402Version: 1, accepts: challenge.accepts }), "utf8").toString("base64");
+          return sendJson(res, 402, { ok: false, status: 402, ...challenge }, { "X-PAYMENT-REQUIRED": hdr });
+        }
+
+        let settlementMode = "";
+        let paymentReceipt = null;
+        let accessPassStatus = null;
+        let issuedAccessPass = null;
+        let xPaymentResponseHeader = "";
+
+        if (cleanPass) {
+          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: MICRO_COST_UNITS });
+          if (!passCheck.ok) {
+            if (passCheck.status === 402) metrics.record("x402PaywallHits", { isOperatorTest });
+            return sendJson(res, passCheck.status || 402, passCheck);
+          }
+          metrics.record("passRedemptionsCount", { isOperatorTest });
+          settlementMode = `PREPAID_${passCheck.tier}_MICRO_WHALES`;
+          accessPassStatus = {
+            tier: passCheck.tier,
+            chargedMicroUsdc: passCheck.chargedMicroUsdc,
+            remainingMicroUsdc: passCheck.remainingMicroUsdc,
+            totalCreditMicroUsdc: passCheck.totalCreditMicroUsdc,
+            remainingCalls: passCheck.remainingCalls,
+            maxCalls: passCheck.maxCalls,
+            expiresAt: passCheck.expiresAt,
+          };
+        } else if (eip3009) {
+          const lockKey = `eip3009:${eip3009.payload.authorization.from.toLowerCase()}:${eip3009.payload.authorization.nonce}`;
+          if (!x402Ledger.tryAcquireTxLock(lockKey)) {
+            return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "EIP-3009 nonce already in flight." });
+          }
+          try {
+            const verification = await verifyAndSettleWithX402Facilitator({
+              rawPaymentHeader: rawXPayment,
+              parsedPayment: eip3009,
+              expectedRecipient: quantgapStore.payoutWalletUsdc,
+              unitPriceUsdc: MICRO_PRICE_USDC,
+              paymentRequirements: challenge.accepts[0],
+              fetchImpl,
+            });
+            if (!verification.ok) {
+              metrics.record("x402PaywallHits", { isOperatorTest });
+              return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
+            }
+            const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+              storeHandle: "quantgap",
+              productId: "quantgap-hyperliquid-whales-micro",
+              paidUsdc: verification.paidUsdc,
+              grantedTier: verification.grantedTier,
+              payerAddress: verification.payerAddress,
+              settledViaFacilitator: true,
+            });
+            if (!atomicClaim.ok) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            metrics.record("paidOrdersCount", { isOperatorTest });
+            metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+            settlementMode = `X402_FACILITATOR_${verification.grantedTier}_MICRO_WHALES`;
+            xPaymentResponseHeader = verification.xPaymentResponseHeader || "";
+            paymentReceipt = {
+              txHash: verification.txHash,
+              payerAddress: verification.payerAddress,
+              recipientAddress: verification.recipientAddress,
+              paidUsdc: verification.paidUsdc,
+              grantedTier: verification.grantedTier,
+              chainId: 8453,
+              settledViaFacilitator: true,
+            };
+            if (verification.grantedTier === "PASS_24H" || verification.grantedTier === "PASS_PACK_5") {
+              issuedAccessPass = await x402Ledger.issueAccessPass({
+                storeHandle: "quantgap",
+                tier: verification.grantedTier,
+                txHash: verification.txHash,
+                paidUsdc: verification.paidUsdc,
+                unitPriceUsdc: MICRO_PRICE_USDC,
+              });
+            }
+          } finally {
+            x402Ledger.releaseTxLock(lockKey);
+          }
+        } else {
+          if (!x402Ledger.tryAcquireTxLock(cleanTx)) {
+            return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already in flight or consumed." });
+          }
+          try {
+            if (await x402Ledger.isTxConsumed(cleanTx)) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            const verification = await verifyBaseMainnetUsdcPayment({
+              txHash: cleanTx,
+              expectedRecipient: quantgapStore.payoutWalletUsdc,
+              unitPriceUsdc: MICRO_PRICE_USDC,
+              fetchImpl,
+            });
+            if (!verification.ok) {
+              metrics.record("x402PaywallHits", { isOperatorTest });
+              return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
+            }
+            const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+              storeHandle: "quantgap",
+              productId: "quantgap-hyperliquid-whales-micro",
+              paidUsdc: verification.paidUsdc,
+              grantedTier: verification.grantedTier,
+              payerAddress: verification.payerAddress,
+            });
+            if (!atomicClaim.ok) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            metrics.record("paidOrdersCount", { isOperatorTest });
+            metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+            settlementMode = `X402_BASE_MAINNET_${verification.grantedTier}_MICRO_WHALES`;
+            paymentReceipt = {
+              txHash: verification.txHash,
+              blockNumber: verification.blockNumber,
+              payerAddress: verification.payerAddress,
+              recipientAddress: verification.recipientAddress,
+              paidUsdc: verification.paidUsdc,
+              grantedTier: verification.grantedTier,
+              chainId: 8453,
+            };
+            if (verification.grantedTier === "PASS_24H" || verification.grantedTier === "PASS_PACK_5") {
+              issuedAccessPass = await x402Ledger.issueAccessPass({
+                storeHandle: "quantgap",
+                tier: verification.grantedTier,
+                txHash: verification.txHash,
+                paidUsdc: verification.paidUsdc,
+                unitPriceUsdc: MICRO_PRICE_USDC,
+              });
+            }
+          } finally {
+            x402Ledger.releaseTxLock(cleanTx);
+          }
+        }
+
+        const whaleSnapshot = await fetchHyperliquidWhalesLive({ fetchImpl });
+        const deliverableSha256 = crypto
+          .createHash("sha256")
+          .update(JSON.stringify(whaleSnapshot), "utf8")
+          .digest("hex");
+
+        const extraHeaders = xPaymentResponseHeader ? { "X-PAYMENT-RESPONSE": xPaymentResponseHeader } : {};
+        return sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            status: 200,
+            settlementMode,
+            ...(paymentReceipt ? { paymentReceipt } : {}),
+            ...(accessPassStatus ? { accessPassStatus } : {}),
+            ...(issuedAccessPass ? { issuedAccessPass } : {}),
+            deliverableSha256,
+            deliverable: whaleSnapshot,
+          },
+          extraHeaders
+        );
+      }
+
       if (
         req.method === "GET" &&
         (url.pathname === "/.well-known/x402" ||
@@ -947,6 +1163,28 @@ export async function createProofMarketServer({
             pricingUsdc: { singleCall: 0.005, pack5CallsKey24h: 0.015, pack25CallsKey24h: 0.03 },
             costMicroUsdc: 5000,
             accepts: microChallenge.accepts,
+          });
+          const whalesChallenge = buildStandardX402Challenge({
+            resourceUrl: `${baseUrl}/api/quantgap/micro/hyperliquid-whales`,
+            productTitle: "QuantGap Hyperliquid Top-Whale Net Bias & Liquidation Clusters ($0.005 Micro)",
+            productId: "quantgap-hyperliquid-whales-micro",
+            storeHandle: "quantgap",
+            unitPriceUsdc: 0.005,
+            payTo: qgStore.payoutWalletUsdc,
+            httpMethod: "GET",
+          });
+          resources.push({
+            id: "quantgap/quantgap-hyperliquid-whales-micro",
+            storeHandle: "quantgap",
+            productId: "quantgap-hyperliquid-whales-micro",
+            title: "QuantGap Hyperliquid Top-Whale Net Bias & Liquidation Clusters",
+            description: "Live $0.005 USDC net Long/Short positioning & near-term liquidation clusters across 16 verified high-TVL Hyperliquid whale accounts & HLP vaults (45s cache, strict null liquidationPx).",
+            category: "hyperliquid_whales_and_liquidations",
+            endpoint: `${baseUrl}/api/quantgap/micro/hyperliquid-whales`,
+            method: "GET",
+            pricingUsdc: { singleCall: 0.005, pack5CallsKey24h: 0.015, pack25CallsKey24h: 0.03 },
+            costMicroUsdc: 5000,
+            accepts: whalesChallenge.accepts,
           });
         }
         for (const s of stores) {
@@ -1077,6 +1315,7 @@ export async function createProofMarketServer({
           `- QuantGap Free Live Pulse: GET ${baseUrl}/api/quantgap/pulse`,
           `- QuantGap Sample Unlocked v2.0 Preview (30d Historical): GET ${baseUrl}/api/quantgap/sample-unlocked`,
           `- QuantGap Atomic Micro Crypto Perp Funding ($0.005 USDC x402 / EIP-3009 / 5,000 micro-USDC pm_pass_*): GET ${baseUrl}/api/quantgap/micro/crypto-funding`,
+          `- QuantGap Atomic Micro Hyperliquid Whales & Liquidations ($0.005 USDC x402 / 45s cache / 16 vaults): GET ${baseUrl}/api/quantgap/micro/hyperliquid-whales`,
           `- QuantGap 4-Ocean Blind Gap Radar (Zero-Leak Live Alerts): GET ${baseUrl}/api/quantgap/gap-radar`,
           `- QuantGap Horizon-Aware Commit-Reveal Hall of Proof (24h/21d/30d/45d): GET ${baseUrl}/api/quantgap/hall-of-proof`,
           `- QuantGap Private AES-256-GCM Snapshot Ingest (Owner Auth): POST ${baseUrl}/api/quantgap/vault-ingest`,

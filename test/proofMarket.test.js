@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { GapProofArchive, computeGapCommitmentSha256 } from "../src/gapProofArchive.js";
+import { computeHyperliquidWhalesSnapshot, parseStrictLiquidationPx } from "../src/hyperliquidWhales.js";
 import { buildMultiClassBlindGapRadar } from "../src/multiClassGapRadar.js";
 import { runProofMarketRedTeamBenchmark } from "../src/proofMarketRedTeam.js";
 import { buildBlindGapRadar, loadQuantGapCanonicalSnapshot } from "../src/quantgapPulse.js";
@@ -976,4 +977,113 @@ test("Atomic $0.005 /api/quantgap/micro/crypto-funding + EIP-3009 Facilitator se
   assert.equal(paidJson.deliverable.productId, "quantgap-crypto-funding-micro");
   assert.equal(paidJson.deliverable.priceUsdc, 0.005);
   assert.match(paidJson.deliverableSha256, /^[0-9a-f]{64}$/);
+});
+
+test("Hyperliquid Whales ($0.005): strict liquidationPx:null handling (never 0), sampleTransparency & 402 -> EIP-3009 settlement", async (t) => {
+  assert.equal(parseStrictLiquidationPx(null), null);
+  assert.equal(parseStrictLiquidationPx(undefined), null);
+  assert.equal(parseStrictLiquidationPx(""), null);
+  assert.equal(parseStrictLiquidationPx("0"), null);
+  assert.equal(parseStrictLiquidationPx("88100.5"), 88100.5);
+
+  const snap = computeHyperliquidWhalesSnapshot({
+    trackedVaultsCount: 16,
+    markPricesByCoin: { BTC: 90000, ETH: 3000 },
+    vaultStates: [
+      {
+        address: "0x1111111111111111111111111111111111111111",
+        kind: "WHALE_TOP_LEADERBOARD",
+        state: {
+          marginSummary: { accountValue: "50000000" },
+          assetPositions: [
+            { position: { coin: "BTC", szi: "500", positionValue: "45000000", entryPx: "89500", liquidationPx: "88920", leverage: { value: 10 } } },
+            { position: { coin: "ETH", szi: "-1000", positionValue: "3000000", entryPx: "3010", liquidationPx: null, leverage: { value: 2 } } },
+          ],
+        },
+      },
+    ],
+  });
+  assert.equal(snap.sampleTransparency.trackedVaultsCount, 16);
+  assert.equal(snap.sampleTransparency.positionsAnalyzedCount, 2);
+  assert.equal(snap.sampleTransparency.positionsWithNullLiquidationPxCount, 1);
+  const btc = snap.byAsset.find((a) => a.coin === "BTC");
+  const eth = snap.byAsset.find((a) => a.coin === "ETH");
+  assert.equal(btc.liquidationClusters.within2PctUsd, 45000000);
+  assert.equal(btc.liquidationClusters.nearestLongLiqPx, 88920);
+  assert.equal(btc.liquidationClusters.nearestLongLiqDistPct, 1.2);
+  assert.equal(eth.nullLiquidationPxCount, 1);
+  assert.equal(eth.liquidationClusters.nearestShortLiqPx, null, "null liquidationPx must stay null, never 0");
+  assert.equal(eth.liquidationClusters.nearestLongLiqPx, null);
+
+  // HTTP 402 -> EIP-3009 settlement test
+  const settledHash = `0x${"88".repeat(32)}`;
+  const mockFetch = async (url, opts) => {
+    const u = String(url);
+    if (u.endsWith("/verify")) return { ok: true, status: 200, json: async () => ({ isValid: true }) };
+    if (u.endsWith("/settle")) return { ok: true, status: 200, json: async () => ({ success: true, transaction: settledHash }) };
+    if (u.includes("api.hyperliquid.xyz")) {
+      const reqBody = JSON.parse(opts?.body || "{}");
+      if (reqBody.type === "metaAndAssetCtxs") {
+        return { ok: true, status: 200, json: async () => [{ universe: [{ name: "BTC" }] }, [{ markPx: "90000" }]] };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          marginSummary: { accountValue: "20000000" },
+          assetPositions: [{ position: { coin: "BTC", szi: "-100", positionValue: "9000000", entryPx: "90000", liquidationPx: null } }],
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const { server, engine } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+    ephemeralMemoryOnly: true,
+    fetchImpl: mockFetch,
+  });
+  const quantgapWallet = "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4";
+  if (!engine.stores.get("quantgap")) {
+    engine.stores.set("quantgap", { handle: "quantgap", displayName: "QuantGap", payoutWalletUsdc: quantgapWallet, products: [] });
+  }
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  const unpaid = await fetch(`${base}/api/quantgap/micro/hyperliquid-whales`);
+  assert.equal(unpaid.status, 402);
+  const q402 = await unpaid.json();
+  assert.equal(q402.accepts[0].maxAmountRequired, "5000");
+  assert.equal(q402.extensions?.bazaar?.discoverable, true);
+
+  const goodHeader = Buffer.from(
+    JSON.stringify({
+      x402Version: 1,
+      scheme: "exact",
+      network: "base",
+      payload: {
+        signature: `0x${"33".repeat(65)}`,
+        authorization: {
+          from: "0x59986E581D01a1c4bD106D062A8fe9ac41c2EEe4",
+          to: quantgapWallet,
+          value: "5000",
+          validAfter: "0",
+          validBefore: "9999999999",
+          nonce: `0x${"03".repeat(32)}`,
+        },
+      },
+    }),
+    "utf8"
+  ).toString("base64");
+
+  const paid = await fetch(`${base}/api/quantgap/micro/hyperliquid-whales`, { headers: { "X-PAYMENT": goodHeader } });
+  assert.equal(paid.status, 200);
+  assert.ok(paid.headers.get("x-payment-response"));
+  const pJson = await paid.json();
+  assert.equal(pJson.deliverable.productId, "quantgap-hyperliquid-whales-micro");
+  assert.equal(pJson.deliverable.sampleTransparency.trackedVaultsCount, 16);
+  assert.ok(pJson.deliverable.sampleTransparency.positionsWithNullLiquidationPxCount >= 1);
 });
