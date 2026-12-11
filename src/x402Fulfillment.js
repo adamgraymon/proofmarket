@@ -31,6 +31,7 @@ export { encodeErc20TransferCalldata };
 export const BASE_MAINNET_RPC_DEFAULT = "https://mainnet.base.org";
 export const BASE_MAINNET_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 export const BASE_MAINNET_USDC_CHECKSUM = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+export const DEFAULT_X402_FACILITATOR_URL = "https://x402.org/facilitator";
 export const ERC20_TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -84,10 +85,13 @@ export function buildStandardX402Challenge({
   storeHandle = "",
   unitPriceUsdc = 0.05,
   payTo = "",
+  httpMethod = "POST",
+  bazaarMeta = null,
 } = {}) {
   const tiers = buildHybridPricingTiers(unitPriceUsdc);
   const attribution = getBaseBuilderAttributionMeta();
   const toMicro = (usd) => String(Math.max(1, Math.round(Number(usd) * 1e6)));
+  const unitMicro = Math.max(1000, Math.round(Number(unitPriceUsdc) * 1e6));
   const safeCalldata = (micro) => {
     try {
       return /^0x[0-9a-fA-F]{40}$/.test(String(payTo || "").trim())
@@ -97,8 +101,34 @@ export function buildStandardX402Challenge({
       return null;
     }
   };
+  const discoveryExtension = {
+    discoverable: true,
+    category: bazaarMeta?.category || "financial_data_and_quant",
+    tags: bazaarMeta?.tags || ["x402", "base", "usdc", "quant", "deterministic", "sha256"],
+    inputSchema: bazaarMeta?.inputSchema || {
+      type: "http",
+      method: httpMethod,
+      bodyType: httpMethod === "POST" ? "json" : undefined,
+      bodyFields:
+        httpMethod === "POST"
+          ? {
+              handle: { type: "string", required: true, example: storeHandle || "quantgap" },
+              productId: { type: "string", required: true, example: productId || "quantgap-physical-macro-snapshot" },
+            }
+          : undefined,
+    },
+    outputSchema: bazaarMeta?.outputSchema || {
+      type: "object",
+      properties: {
+        ok: { type: "boolean" },
+        deliverableSha256: { type: "string" },
+        deliverable: { type: "object" },
+      },
+    },
+  };
   const mkOption = (t) => {
     const micro = toMicro(t.priceUsdc);
+    const creditMicro = t.callsIncluded * unitMicro;
     return {
       scheme: "exact",
       network: "base",
@@ -110,18 +140,24 @@ export function buildStandardX402Challenge({
       payTo,
       maxTimeoutSeconds: 120,
       asset: BASE_MAINNET_USDC_CHECKSUM,
+      outputSchema: {
+        input: discoveryExtension.inputSchema,
+        output: discoveryExtension.outputSchema,
+      },
       extra: {
         name: "USD Coin",
         version: "2",
         tier: t.tier,
         priceUsdc: t.priceUsdc,
         callsIncluded: t.callsIncluded,
+        creditBalanceMicroUsdc: creditMicro,
         validDuration: t.validDuration,
         storeHandle,
         productId,
         erc8021DataSuffix: attribution.dataSuffix,
         erc8021BuilderCodes: attribution.builderCodes,
         transferCalldata: safeCalldata(micro),
+        bazaar: discoveryExtension,
       },
     };
   };
@@ -130,7 +166,210 @@ export function buildStandardX402Challenge({
     x402Version: 1,
     error: "Payment Required (Base Mainnet USDC via x402)",
     erc8021Attribution: attribution,
+    extensions: {
+      bazaar: discoveryExtension,
+    },
     accepts: [mkOption(tiers.singleCall), mkOption(tiers.pack5Gaps), mkOption(tiers.pass24h)],
+  };
+}
+
+/**
+ * Parses an x402 v1 standard EIP-3009 `exact` payment header (`X-PAYMENT` / `PAYMENT-SIGNATURE`).
+ * Returns null if the header is a plain txHash or does not carry an EIP-3009 authorization payload.
+ */
+export function parseX402Eip3009PaymentHeader(rawHeader) {
+  const clean = String(rawHeader || "").trim();
+  if (!clean || /^0x[0-9a-fA-F]{64}$/.test(clean)) return null;
+  const tryDecode = (str) => {
+    try {
+      const obj = JSON.parse(str);
+      if (!obj || typeof obj !== "object") return null;
+      const auth = obj?.payload?.authorization;
+      const sig = obj?.payload?.signature;
+      if (!auth || typeof auth !== "object" || typeof sig !== "string" || !/^0x[0-9a-fA-F]{128,260}$/.test(sig)) {
+        return null;
+      }
+      if (!/^0x[0-9a-fA-F]{40}$/.test(String(auth.from || "")) || !/^0x[0-9a-fA-F]{40}$/.test(String(auth.to || ""))) {
+        return null;
+      }
+      if (!/^\d+$/.test(String(auth.value || ""))) return null;
+      return {
+        x402Version: Number(obj.x402Version || 1),
+        scheme: String(obj.scheme || "exact").toLowerCase(),
+        network: String(obj.network || "base").toLowerCase(),
+        payload: {
+          signature: sig,
+          authorization: {
+            from: String(auth.from),
+            to: String(auth.to),
+            value: String(auth.value),
+            validAfter: String(auth.validAfter ?? "0"),
+            validBefore: String(auth.validBefore ?? "0"),
+            nonce: String(auth.nonce || ""),
+          },
+        },
+        rawObject: obj,
+      };
+    } catch {
+      return null;
+    }
+  };
+  const direct = tryDecode(clean);
+  if (direct) return direct;
+  try {
+    return tryDecode(Buffer.from(clean, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verifies and settles an x402 v1 EIP-3009 `exact` payment via the configured CDP / x402 Facilitator
+ * (`/verify` then `/settle`), failing closed on any recipient/amount/network mismatch or settlement error.
+ */
+export async function verifyAndSettleWithX402Facilitator({
+  rawPaymentHeader,
+  parsedPayment,
+  expectedRecipient,
+  unitPriceUsdc,
+  paymentRequirements,
+  facilitatorUrl = process.env.X402_FACILITATOR_URL || DEFAULT_X402_FACILITATOR_URL,
+  facilitatorAuthHeader = process.env.X402_FACILITATOR_AUTH_HEADER || "",
+  fetchImpl = fetch,
+  timeoutMs = 15000,
+} = {}) {
+  const parsed = parsedPayment || parseX402Eip3009PaymentHeader(rawPaymentHeader);
+  if (!parsed) {
+    return { ok: false, error: "INVALID_X402_EIP3009_PAYLOAD", reason: "Malformed x402 EIP-3009 authorization header." };
+  }
+  if (parsed.scheme !== "exact") {
+    return { ok: false, error: "UNSUPPORTED_X402_SCHEME", reason: "Only x402 scheme 'exact' is supported." };
+  }
+  if (parsed.network !== "base" && parsed.network !== "eip155:8453") {
+    return { ok: false, error: "UNSUPPORTED_X402_NETWORK", reason: "Only Base Mainnet ('base' / 'eip155:8453') is accepted." };
+  }
+
+  const recipient = String(expectedRecipient || "").trim().toLowerCase();
+  const auth = parsed.payload.authorization;
+  if (auth.to.toLowerCase() !== recipient) {
+    return {
+      ok: false,
+      error: "X402_RECIPIENT_MISMATCH",
+      reason: "EIP-3009 authorization recipient does not match store payout wallet.",
+    };
+  }
+
+  const requiredUnits = BigInt(Math.max(1, Math.round(Number(unitPriceUsdc) * 1e6)));
+  const authUnits = BigInt(auth.value);
+  if (authUnits < requiredUnits) {
+    return {
+      ok: false,
+      error: "INSUFFICIENT_X402_AUTHORIZATION_AMOUNT",
+      reason: `Authorized ${Number(authUnits) / 1e6} USDC is below required ${Number(requiredUnits) / 1e6} USDC.`,
+    };
+  }
+
+  const cleanBase = String(facilitatorUrl || DEFAULT_X402_FACILITATOR_URL).trim().replace(/\/+$/, "");
+  const headers = {
+    "Content-Type": "application/json",
+    "User-Agent": "ProofMarket-x402-Facilitator-Client/1.0",
+    ...(facilitatorAuthHeader ? { Authorization: facilitatorAuthHeader.trim() } : {}),
+  };
+
+  // Match the exact option from accepts[] if available, otherwise fall back to singleCall requirements
+  const reqOption = {
+    ...(paymentRequirements || {}),
+    maxAmountRequired: String(authUnits),
+    payTo: expectedRecipient,
+    asset: BASE_MAINNET_USDC_CHECKSUM,
+    network: "base",
+    scheme: "exact",
+  };
+  const bodyPayload = JSON.stringify({
+    x402Version: 1,
+    paymentHeader: String(rawPaymentHeader || ""),
+    paymentPayload: parsed.rawObject,
+    paymentRequirements: reqOption,
+  });
+
+  // Step 1: /verify
+  let verifyJson = null;
+  try {
+    const vResp = await fetchImpl(`${cleanBase}/verify`, {
+      method: "POST",
+      headers,
+      body: bodyPayload,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!vResp.ok) {
+      return { ok: false, error: "FACILITATOR_VERIFY_HTTP_ERROR", reason: `x402 facilitator /verify returned HTTP ${vResp.status}.` };
+    }
+    verifyJson = await vResp.json();
+  } catch {
+    return { ok: false, error: "FACILITATOR_VERIFY_UNREACHABLE", reason: "Unable to reach x402 facilitator /verify endpoint." };
+  }
+  if (!verifyJson?.isValid) {
+    return {
+      ok: false,
+      error: "FACILITATOR_SIGNATURE_INVALID",
+      reason: String(verifyJson?.invalidReason || "x402 facilitator rejected EIP-3009 authorization."),
+    };
+  }
+
+  // Step 2: /settle
+  let settleJson = null;
+  try {
+    const sResp = await fetchImpl(`${cleanBase}/settle`, {
+      method: "POST",
+      headers,
+      body: bodyPayload,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!sResp.ok) {
+      return { ok: false, error: "FACILITATOR_SETTLE_HTTP_ERROR", reason: `x402 facilitator /settle returned HTTP ${sResp.status}.` };
+    }
+    settleJson = await sResp.json();
+  } catch {
+    return { ok: false, error: "FACILITATOR_SETTLE_UNREACHABLE", reason: "Unable to reach x402 facilitator /settle endpoint." };
+  }
+
+  const settledTx = String(settleJson?.txHash || settleJson?.transaction || "").trim().toLowerCase();
+  if (!settleJson?.success || !/^0x[0-9a-f]{64}$/.test(settledTx)) {
+    return {
+      ok: false,
+      error: "FACILITATOR_SETTLE_FAILED",
+      reason: String(settleJson?.errorReason || settleJson?.error || "x402 facilitator settlement did not return a valid transaction hash."),
+    };
+  }
+
+  const tier24hUnits = requiredUnits * BigInt(PASS_TIERS.PASS_24H.multiplier);
+  const tierPack5Units = requiredUnits * BigInt(PASS_TIERS.PASS_PACK_5.multiplier);
+  const grantedTier =
+    authUnits >= tier24hUnits
+      ? "PASS_24H"
+      : authUnits >= tierPack5Units
+        ? "PASS_PACK_5"
+        : "SINGLE_CALL";
+
+  const paymentResponseObj = {
+    success: true,
+    transaction: settledTx,
+    network: "base",
+    payer: auth.from.toLowerCase(),
+  };
+
+  return {
+    ok: true,
+    settledViaFacilitator: true,
+    facilitatorUrl: cleanBase,
+    txHash: settledTx,
+    blockNumber: settleJson?.blockNumber || null,
+    payerAddress: auth.from.toLowerCase(),
+    recipientAddress: recipient,
+    paidUsdc: round6(Number(authUnits) / 1e6),
+    paidMicroUnits: Number(authUnits),
+    grantedTier,
+    xPaymentResponseHeader: Buffer.from(JSON.stringify(paymentResponseObj), "utf8").toString("base64"),
   };
 }
 
@@ -472,17 +711,25 @@ export class X402FulfillmentLedger {
     }
   }
 
-  async issueAccessPass({ storeHandle, tier, txHash, paidUsdc, nowMs = Date.now() }) {
+  async issueAccessPass({ storeHandle, tier, txHash, paidUsdc, unitPriceUsdc = null, nowMs = Date.now() }) {
     const spec = PASS_TIERS[tier];
     if (!spec) return null;
     const rawPassKey = `pm_pass_${crypto.randomBytes(24).toString("hex")}`;
     const keyHash = hashSecretSha256(rawPassKey);
+    const derivedUnitUsdc = Number(unitPriceUsdc) > 0 ? Number(unitPriceUsdc) : Number(paidUsdc || 0) / spec.multiplier;
+    const unitMicroUsdc = Math.max(1000, Math.round(derivedUnitUsdc * 1e6));
+    const totalCreditMicroUsdc = spec.maxCalls * unitMicroUsdc;
+    const balanceMicroUsdc = Math.max(0, totalCreditMicroUsdc - unitMicroUsdc); // current fulfillment consumes call #1
+    const remainingCalls = Math.floor(balanceMicroUsdc / unitMicroUsdc);
     const passRecord = {
       keyHash,
       storeHandle: String(storeHandle).toLowerCase(),
       tier,
       maxCalls: spec.maxCalls,
-      remainingCalls: Math.max(0, spec.maxCalls - 1), // current fulfillment consumes call #1
+      remainingCalls,
+      issuedUnitMicroUsdc: unitMicroUsdc,
+      totalCreditMicroUsdc,
+      balanceMicroUsdc,
       issuedAt: new Date(nowMs).toISOString(),
       expiresAt: new Date(nowMs + spec.ttlMs).toISOString(),
       sourceTxHash: txHash,
@@ -501,8 +748,12 @@ export class X402FulfillmentLedger {
       storeHandle: passRecord.storeHandle,
       remainingCalls: passRecord.remainingCalls,
       maxCalls: passRecord.maxCalls,
+      balanceMicroUsdc: passRecord.balanceMicroUsdc,
+      totalCreditMicroUsdc: passRecord.totalCreditMicroUsdc,
+      issuedUnitMicroUsdc: passRecord.issuedUnitMicroUsdc,
       expiresAt: passRecord.expiresAt,
-      usageHint: "Pass this pm_pass_* key via x-access-pass-key header or accessPassKey argument to call any product in this store without new on-chain txs.",
+      usageHint:
+        "Pass this pm_pass_* key via x-access-pass-key header or accessPassKey argument. Credits are denominated in balanceMicroUsdc ($0.005 micro-calls deduct 5,000; $0.05 full snapshots deduct 50,000).",
     };
   }
 
@@ -526,7 +777,7 @@ export class X402FulfillmentLedger {
     return null;
   }
 
-  async consumeAccessPass(rawPassKey, storeHandle, { nowMs = Date.now() } = {}) {
+  async consumeAccessPass(rawPassKey, storeHandle, { costMicroUsdc = null, nowMs = Date.now() } = {}) {
     const clean = String(rawPassKey || "").trim();
     if (!clean.startsWith("pm_pass_")) {
       return { ok: false, status: 401, error: "INVALID_ACCESS_PASS_FORMAT", reason: "Access pass must start with pm_pass_." };
@@ -547,11 +798,35 @@ export class X402FulfillmentLedger {
     if (Date.parse(rec.expiresAt) <= nowMs) {
       return { ok: false, status: 402, error: "ACCESS_PASS_EXPIRED", reason: `Access pass expired at ${rec.expiresAt}. Send a new USDC payment to renew.` };
     }
-    if (rec.remainingCalls <= 0) {
-      return { ok: false, status: 402, error: "ACCESS_PASS_DEPLETED", reason: "Access pass call quota reached 0. Send a new USDC payment to renew." };
+
+    // Backfill balanceMicroUsdc transparently for legacy passes issued prior to micro-USDC ledger upgrade
+    const fallbackMult = PASS_TIERS[rec.tier]?.multiplier || 3;
+    const unitMicro = Number(rec.issuedUnitMicroUsdc) > 0
+      ? Number(rec.issuedUnitMicroUsdc)
+      : Math.max(1000, Math.round((Number(rec.paidUsdc || 0.15) / fallbackMult) * 1e6));
+    if (!Number.isFinite(Number(rec.balanceMicroUsdc))) {
+      rec.issuedUnitMicroUsdc = unitMicro;
+      rec.totalCreditMicroUsdc = Math.max(1, Number(rec.maxCalls || 5)) * unitMicro;
+      rec.balanceMicroUsdc = Math.max(0, Number(rec.remainingCalls || 0)) * unitMicro;
     }
 
-    rec.remainingCalls -= 1;
+    const chargeMicro = Number(costMicroUsdc) > 0 ? Math.round(Number(costMicroUsdc)) : unitMicro;
+    if (rec.balanceMicroUsdc <= 0) {
+      return { ok: false, status: 402, error: "ACCESS_PASS_DEPLETED", reason: "Access pass credit balance reached 0 micro-USDC. Send a new USDC payment to renew." };
+    }
+    if (rec.balanceMicroUsdc < chargeMicro) {
+      return {
+        ok: false,
+        status: 402,
+        error: "INSUFFICIENT_PASS_BALANCE",
+        reason: `Pass balance (${rec.balanceMicroUsdc} micro-USDC) is below this endpoint's price (${chargeMicro} micro-USDC).`,
+        remainingMicroUsdc: rec.balanceMicroUsdc,
+        requiredMicroUsdc: chargeMicro,
+      };
+    }
+
+    rec.balanceMicroUsdc -= chargeMicro;
+    rec.remainingCalls = Math.floor(rec.balanceMicroUsdc / unitMicro);
     rec.lastUsedAt = new Date(nowMs).toISOString();
     this.passes.set(keyHash, rec);
     if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
@@ -563,6 +838,9 @@ export class X402FulfillmentLedger {
     return {
       ok: true,
       tier: rec.tier,
+      chargedMicroUsdc: chargeMicro,
+      remainingMicroUsdc: rec.balanceMicroUsdc,
+      totalCreditMicroUsdc: rec.totalCreditMicroUsdc || rec.maxCalls * unitMicro,
       remainingCalls: rec.remainingCalls,
       maxCalls: rec.maxCalls,
       expiresAt: rec.expiresAt,

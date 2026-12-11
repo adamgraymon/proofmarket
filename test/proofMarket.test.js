@@ -22,11 +22,14 @@ import {
   BASE_MAINNET_USDC_ADDRESS,
   BASE_MAINNET_USDC_CHECKSUM,
   ERC20_TRANSFER_TOPIC,
+  X402FulfillmentLedger,
   buildStandardX402Challenge,
   computeHyperliquidSmartFlowOi,
   computePermissionlessOnChainPerpGaps,
   encodeErc20TransferCalldata,
   extractTxHashFromXPaymentHeader,
+  parseX402Eip3009PaymentHeader,
+  verifyAndSettleWithX402Facilitator,
   verifyBaseMainnetErc8183JobFunded,
   verifyBaseMainnetUsdcPayment,
 } from "../src/x402Fulfillment.js";
@@ -810,4 +813,167 @@ test("ERC-8183 TrustGateEscrow8183: viem-verified openAndFundJob ABI, /api/escro
   });
   assert.equal(wrongJob.ok, false);
   assert.equal(wrongJob.error, "ERC8183_JOB_FUNDED_EVENT_NOT_FOUND");
+});
+
+test("Micro-USDC pm_pass_* ledger prevents $0.005 pass arbitrage on $0.05 snapshots while sharing balance cleanly", async () => {
+  const ledger = new X402FulfillmentLedger({ ephemeralMemoryOnly: true });
+
+  // 1. $0.015 PASS_PACK_5 at $0.005 unit -> 25,000 total micro-USDC (20,000 left after call #1)
+  const microPass = await ledger.issueAccessPass({
+    storeHandle: "quantgap",
+    tier: "PASS_PACK_5",
+    txHash: `0x${"aa".repeat(32)}`,
+    paidUsdc: 0.015,
+    unitPriceUsdc: 0.005,
+  });
+  assert.equal(microPass.totalCreditMicroUsdc, 25000);
+  assert.equal(microPass.balanceMicroUsdc, 20000);
+  assert.equal(microPass.remainingCalls, 4);
+
+  // Attempting a $0.05 (50,000 micro-USDC) snapshot MUST fail closed with 402 INSUFFICIENT_PASS_BALANCE
+  const blockedFull = await ledger.consumeAccessPass(microPass.accessPassKey, "quantgap", { costMicroUsdc: 50000 });
+  assert.equal(blockedFull.ok, false);
+  assert.equal(blockedFull.status, 402);
+  assert.equal(blockedFull.error, "INSUFFICIENT_PASS_BALANCE");
+  assert.equal(blockedFull.remainingMicroUsdc, 20000);
+  assert.equal(blockedFull.requiredMicroUsdc, 50000);
+
+  // Calling the $0.005 micro endpoint deducts exactly 5,000 micro-USDC (20,000 -> 15,000)
+  const okMicro = await ledger.consumeAccessPass(microPass.accessPassKey, "quantgap", { costMicroUsdc: 5000 });
+  assert.equal(okMicro.ok, true);
+  assert.equal(okMicro.chargedMicroUsdc, 5000);
+  assert.equal(okMicro.remainingMicroUsdc, 15000);
+
+  // 2. $0.15 PASS_PACK_5 at $0.05 unit -> 250,000 total (200,000 left) can mix $0.005 micro + $0.05 full cleanly
+  const fullPass = await ledger.issueAccessPass({
+    storeHandle: "quantgap",
+    tier: "PASS_PACK_5",
+    txHash: `0x${"bb".repeat(32)}`,
+    paidUsdc: 0.15,
+    unitPriceUsdc: 0.05,
+  });
+  assert.equal(fullPass.balanceMicroUsdc, 200000);
+  const c1 = await ledger.consumeAccessPass(fullPass.accessPassKey, "quantgap", { costMicroUsdc: 5000 });
+  assert.equal(c1.ok, true);
+  assert.equal(c1.remainingMicroUsdc, 195000);
+  const c2 = await ledger.consumeAccessPass(fullPass.accessPassKey, "quantgap", { costMicroUsdc: 50000 });
+  assert.equal(c2.ok, true);
+  assert.equal(c2.remainingMicroUsdc, 145000);
+});
+
+test("Atomic $0.005 /api/quantgap/micro/crypto-funding + EIP-3009 Facilitator settlement & Bazaar 402 metadata", async (t) => {
+  const settledHash = `0x${"99".repeat(32)}`;
+  const mockFetch = async (url, opts) => {
+    const u = String(url);
+    if (u.endsWith("/verify")) {
+      return { ok: true, status: 200, json: async () => ({ isValid: true }) };
+    }
+    if (u.endsWith("/settle")) {
+      return { ok: true, status: 200, json: async () => ({ success: true, transaction: settledHash, network: "base" }) };
+    }
+    if (u.includes("api.hyperliquid.xyz")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          { universe: [{ name: "BTC" }] },
+          [{ markPx: "90000", funding: "0.0002", openInterest: "100", dayNtlVlm: "5000000", premium: "0.0003" }],
+        ],
+      };
+    }
+    return { ok: false, status: 503, json: async () => ({}) };
+  };
+
+  const { server, engine } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+    ephemeralMemoryOnly: true,
+    fetchImpl: mockFetch,
+  });
+  const quantgapWallet = "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4";
+  if (!engine.stores.get("quantgap")) {
+    engine.stores.set("quantgap", {
+      handle: "quantgap",
+      displayName: "QuantGap Physical Macro & Arbitrage Lab",
+      payoutWalletUsdc: quantgapWallet,
+      products: [],
+    });
+  }
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // 1. Unpaid GET returns HTTP 402 with $0.005 (5000 micro-USDC), X-PAYMENT-REQUIRED & bazaar extension
+  const unpaid = await fetch(`${base}/api/quantgap/micro/crypto-funding`);
+  assert.equal(unpaid.status, 402);
+  assert.ok(unpaid.headers.get("x-payment-required"));
+  const q402 = await unpaid.json();
+  assert.equal(q402.x402Version, 1);
+  assert.equal(q402.accepts[0].maxAmountRequired, "5000");
+  assert.equal(q402.extensions?.bazaar?.discoverable, true);
+  assert.equal(q402.accepts[0].extra?.bazaar?.discoverable, true);
+
+  // 2. Fail-closed EIP-3009 check: wrong recipient rejected before calling facilitator
+  const badPayload = Buffer.from(
+    JSON.stringify({
+      x402Version: 1,
+      scheme: "exact",
+      network: "base",
+      payload: {
+        signature: `0x${"11".repeat(65)}`,
+        authorization: {
+          from: "0x59986E581D01a1c4bD106D062A8fe9ac41c2EEe4",
+          to: "0x000000000000000000000000000000000000dEaD",
+          value: "5000",
+          validAfter: "0",
+          validBefore: "9999999999",
+          nonce: `0x${"01".repeat(32)}`,
+        },
+      },
+    }),
+    "utf8"
+  ).toString("base64");
+  assert.ok(parseX402Eip3009PaymentHeader(badPayload));
+  const badCheck = await verifyAndSettleWithX402Facilitator({
+    rawPaymentHeader: badPayload,
+    expectedRecipient: quantgapWallet,
+    unitPriceUsdc: 0.005,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(badCheck.ok, false);
+  assert.equal(badCheck.error, "X402_RECIPIENT_MISMATCH");
+
+  // 3. Valid EIP-3009 X-PAYMENT header settles via facilitator & returns HTTP 200 + X-PAYMENT-RESPONSE
+  const goodPayload = Buffer.from(
+    JSON.stringify({
+      x402Version: 1,
+      scheme: "exact",
+      network: "base",
+      payload: {
+        signature: `0x${"22".repeat(65)}`,
+        authorization: {
+          from: "0x59986E581D01a1c4bD106D062A8fe9ac41c2EEe4",
+          to: quantgapWallet,
+          value: "5000",
+          validAfter: "0",
+          validBefore: "9999999999",
+          nonce: `0x${"02".repeat(32)}`,
+        },
+      },
+    }),
+    "utf8"
+  ).toString("base64");
+  const paidResp = await fetch(`${base}/api/quantgap/micro/crypto-funding`, {
+    headers: { "X-PAYMENT": goodPayload },
+  });
+  assert.equal(paidResp.status, 200);
+  assert.ok(paidResp.headers.get("x-payment-response"), "Must return standard X-PAYMENT-RESPONSE header");
+  const paidJson = await paidResp.json();
+  assert.equal(paidJson.ok, true);
+  assert.equal(paidJson.settlementMode, "X402_FACILITATOR_SINGLE_CALL_MICRO");
+  assert.equal(paidJson.paymentReceipt.txHash, settledHash);
+  assert.equal(paidJson.deliverable.productId, "quantgap-crypto-funding-micro");
+  assert.equal(paidJson.deliverable.priceUsdc, 0.005);
+  assert.match(paidJson.deliverableSha256, /^[0-9a-f]{64}$/);
 });

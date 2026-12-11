@@ -23,6 +23,7 @@
  */
 
 import fs from "node:fs/promises";
+import crypto from "node:crypto";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,9 +57,17 @@ import {
 } from "./baseOnchainBuilders.js";
 import {
   BASE_MAINNET_USDC_CHECKSUM,
+  DEFAULT_X402_FACILITATOR_URL,
   X402FulfillmentLedger,
+  buildStandardX402Challenge,
   buildUnlockedProductDeliverable,
+  computeHyperliquidSmartFlowOi,
+  computeMultiVenueCryptoGaps,
+  computePermissionlessOnChainPerpGaps,
   extractTxHashFromXPaymentHeader,
+  fetchRealtimeCryptoOverlay,
+  parseX402Eip3009PaymentHeader,
+  verifyAndSettleWithX402Facilitator,
   verifyBaseMainnetErc8183JobFunded,
   verifyBaseMainnetUsdcPayment,
 } from "./x402Fulfillment.js";
@@ -118,7 +127,14 @@ export async function createProofMarketServer({
   const rateLimiter = new IpRateLimiter();
   await engine.loadFromDisk();
 
-  async function fulfillProductOrder({ handle, productId, paymentTxHash, accessPassKey, isOperatorTest = false }) {
+  async function fulfillProductOrder({
+    handle,
+    productId,
+    paymentTxHash = "",
+    rawXPaymentHeader = "",
+    accessPassKey = "",
+    isOperatorTest = false,
+  }) {
     const cleanHandle = String(handle || "").trim().toLowerCase().replace(/^@/, "");
     const store = engine.getStore(cleanHandle);
     if (!store) return { ok: false, status: 404, error: "STORE_NOT_FOUND" };
@@ -142,14 +158,16 @@ export async function createProofMarketServer({
 
     const cleanPass = String(accessPassKey || "").trim();
     const cleanTx = String(paymentTxHash || "").trim();
+    const eip3009 = parseX402Eip3009PaymentHeader(rawXPaymentHeader);
+    const productCostMicro = Math.max(1000, Math.round(Number(product.priceUsdc) * 1e6));
 
-    if (!cleanPass && !cleanTx) {
+    if (!cleanPass && !cleanTx && !eip3009) {
       return { ...quote, status: 402 };
     }
 
-    // Mode A: Prepaid Agent Pass (pm_pass_*)
+    // Mode A: Prepaid Agent Pass (pm_pass_* denominated in balanceMicroUsdc)
     if (cleanPass) {
-      const passCheck = await x402Ledger.consumeAccessPass(cleanPass, cleanHandle);
+      const passCheck = await x402Ledger.consumeAccessPass(cleanPass, cleanHandle, { costMicroUsdc: productCostMicro });
       if (!passCheck.ok) return passCheck;
       metrics.record("passRedemptionsCount", { isOperatorTest });
       const { deliverable, deliverableSha256 } = await buildUnlockedProductDeliverable(product, { fetchImpl });
@@ -159,6 +177,9 @@ export async function createProofMarketServer({
         settlementMode: `PREPAID_${passCheck.tier}`,
         accessPassStatus: {
           tier: passCheck.tier,
+          chargedMicroUsdc: passCheck.chargedMicroUsdc,
+          remainingMicroUsdc: passCheck.remainingMicroUsdc,
+          totalCreditMicroUsdc: passCheck.totalCreditMicroUsdc,
           remainingCalls: passCheck.remainingCalls,
           maxCalls: passCheck.maxCalls,
           expiresAt: passCheck.expiresAt,
@@ -168,7 +189,89 @@ export async function createProofMarketServer({
       };
     }
 
-    // Mode B: On-Chain Base Mainnet USDC Transfer Verification + Atomic Anti-Replay (in-flight lock + Redis HSETNX)
+    // Mode B: Standard x402 v1 EIP-3009 `exact` via CDP / x402 Facilitator
+    if (eip3009) {
+      const lockKey = `eip3009:${eip3009.payload.authorization.from.toLowerCase()}:${eip3009.payload.authorization.nonce}`;
+      if (!x402Ledger.tryAcquireTxLock(lockKey)) {
+        return {
+          ok: false,
+          status: 409,
+          error: "TX_ALREADY_CONSUMED",
+          reason: "This EIP-3009 authorization nonce is already being settled.",
+        };
+      }
+      try {
+        const verification = await verifyAndSettleWithX402Facilitator({
+          rawPaymentHeader: rawXPaymentHeader,
+          parsedPayment: eip3009,
+          expectedRecipient: store.payoutWalletUsdc,
+          unitPriceUsdc: product.priceUsdc,
+          paymentRequirements: Array.isArray(quote.accepts) ? quote.accepts[0] : null,
+          fetchImpl,
+        });
+        if (!verification.ok) {
+          return {
+            ok: false,
+            status: 402,
+            error: verification.error,
+            reason: verification.reason,
+            expectedQuote: quote,
+          };
+        }
+        const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+          storeHandle: cleanHandle,
+          productId: product.id,
+          paidUsdc: verification.paidUsdc,
+          grantedTier: verification.grantedTier,
+          payerAddress: verification.payerAddress,
+          settledViaFacilitator: true,
+        });
+        if (!atomicClaim.ok) {
+          return {
+            ok: false,
+            status: 409,
+            error: "TX_ALREADY_CONSUMED",
+            reason: "This settled Base Mainnet USDC transaction hash was already redeemed.",
+          };
+        }
+        metrics.record("paidOrdersCount", { isOperatorTest });
+        metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+        const issuedPass =
+          verification.grantedTier === "PASS_24H" || verification.grantedTier === "PASS_PACK_5"
+            ? await x402Ledger.issueAccessPass({
+                storeHandle: cleanHandle,
+                tier: verification.grantedTier,
+                txHash: verification.txHash,
+                paidUsdc: verification.paidUsdc,
+                unitPriceUsdc: product.priceUsdc,
+              })
+            : null;
+        const { deliverable, deliverableSha256 } = await buildUnlockedProductDeliverable(product, { fetchImpl });
+        return {
+          ok: true,
+          status: 200,
+          settlementMode: `X402_FACILITATOR_${verification.grantedTier}`,
+          xPaymentResponseHeader: verification.xPaymentResponseHeader,
+          paymentReceipt: {
+            txHash: verification.txHash,
+            blockNumber: verification.blockNumber,
+            payerAddress: verification.payerAddress,
+            recipientAddress: verification.recipientAddress,
+            paidUsdc: verification.paidUsdc,
+            grantedTier: verification.grantedTier,
+            chainId: 8453,
+            settledViaFacilitator: true,
+          },
+          ...(issuedPass ? { issuedAccessPass: issuedPass } : {}),
+          deliverableSha256,
+          deliverable,
+        };
+      } finally {
+        x402Ledger.releaseTxLock(lockKey);
+      }
+    }
+
+    // Mode C: Direct On-Chain Base Mainnet USDC Transfer Verification + Atomic Anti-Replay
     if (!x402Ledger.tryAcquireTxLock(cleanTx)) {
       return {
         ok: false,
@@ -230,6 +333,7 @@ export async function createProofMarketServer({
               tier: verification.grantedTier,
               txHash: verification.txHash,
               paidUsdc: verification.paidUsdc,
+              unitPriceUsdc: product.priceUsdc,
             })
           : null;
 
@@ -585,6 +689,232 @@ export async function createProofMarketServer({
         });
       }
 
+      // Atomic $0.005 USDC x402 Micro-Endpoint: Live Multi-Venue Crypto Perp Funding + Hyperliquid Smart Flow OI
+      if (
+        (req.method === "GET" || req.method === "POST") &&
+        url.pathname === "/api/quantgap/micro/crypto-funding"
+      ) {
+        if (!enforceRateLimit("x402-micro-funding", 120, 5 * 60_000)) return;
+        const body = req.method === "POST" ? await readJsonBody(req) : {};
+        const quantgapStore = engine.getStore("quantgap", baseUrl);
+        if (!quantgapStore) return sendJson(res, 404, { ok: false, error: "STORE_NOT_FOUND" });
+
+        const MICRO_PRICE_USDC = 0.005;
+        const MICRO_COST_UNITS = 5000;
+        const rawXPayment = String(req.headers["x-payment"] || req.headers["payment-signature"] || "").trim();
+        const paymentTxHash =
+          body?.paymentTxHash ||
+          req.headers["x-payment-tx-hash"] ||
+          extractTxHashFromXPaymentHeader(rawXPayment) ||
+          "";
+        const accessPassKey = body?.accessPassKey || req.headers["x-access-pass-key"] || "";
+
+        const challenge = buildStandardX402Challenge({
+          resourceUrl: `${baseUrl}/api/quantgap/micro/crypto-funding`,
+          productTitle: "QuantGap Atomic Live Crypto Perp Funding & Hyperliquid Smart Flow OI (8 Assets · 3 Venues)",
+          productId: "quantgap-crypto-funding-micro",
+          storeHandle: "quantgap",
+          unitPriceUsdc: MICRO_PRICE_USDC,
+          payTo: quantgapStore.payoutWalletUsdc,
+          httpMethod: req.method,
+          bazaarMeta: {
+            category: "crypto_perp_funding_and_arbitrage",
+            tags: ["x402", "base", "usdc", "hyperliquid", "dydx", "funding-rate", "arbitrage", "micro-0.005"],
+            outputSchema: {
+              type: "object",
+              properties: {
+                ok: { type: "boolean" },
+                priceUsdc: { type: "number" },
+                deliverableSha256: { type: "string" },
+                topCryptoPerpGaps: { type: "array" },
+                permissionlessOnChainGaps: { type: "array" },
+                hyperliquidSmartFlowOi: { type: "array" },
+              },
+            },
+          },
+        });
+
+        const cleanPass = String(accessPassKey || "").trim();
+        const cleanTx = String(paymentTxHash || "").trim();
+        const eip3009 = parseX402Eip3009PaymentHeader(rawXPayment);
+
+        if (!cleanPass && !cleanTx && !eip3009) {
+          metrics.record("x402PaywallHits", { isOperatorTest });
+          const hdr = Buffer.from(JSON.stringify({ x402Version: 1, accepts: challenge.accepts }), "utf8").toString("base64");
+          return sendJson(res, 402, { ok: false, status: 402, ...challenge }, { "X-PAYMENT-REQUIRED": hdr });
+        }
+
+        let settlementMode = "";
+        let paymentReceipt = null;
+        let accessPassStatus = null;
+        let issuedAccessPass = null;
+        let xPaymentResponseHeader = "";
+
+        if (cleanPass) {
+          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: MICRO_COST_UNITS });
+          if (!passCheck.ok) {
+            if (passCheck.status === 402) metrics.record("x402PaywallHits", { isOperatorTest });
+            return sendJson(res, passCheck.status || 402, passCheck);
+          }
+          metrics.record("passRedemptionsCount", { isOperatorTest });
+          settlementMode = `PREPAID_${passCheck.tier}_MICRO`;
+          accessPassStatus = {
+            tier: passCheck.tier,
+            chargedMicroUsdc: passCheck.chargedMicroUsdc,
+            remainingMicroUsdc: passCheck.remainingMicroUsdc,
+            totalCreditMicroUsdc: passCheck.totalCreditMicroUsdc,
+            remainingCalls: passCheck.remainingCalls,
+            maxCalls: passCheck.maxCalls,
+            expiresAt: passCheck.expiresAt,
+          };
+        } else if (eip3009) {
+          const lockKey = `eip3009:${eip3009.payload.authorization.from.toLowerCase()}:${eip3009.payload.authorization.nonce}`;
+          if (!x402Ledger.tryAcquireTxLock(lockKey)) {
+            return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "EIP-3009 nonce already in flight." });
+          }
+          try {
+            const verification = await verifyAndSettleWithX402Facilitator({
+              rawPaymentHeader: rawXPayment,
+              parsedPayment: eip3009,
+              expectedRecipient: quantgapStore.payoutWalletUsdc,
+              unitPriceUsdc: MICRO_PRICE_USDC,
+              paymentRequirements: challenge.accepts[0],
+              fetchImpl,
+            });
+            if (!verification.ok) {
+              metrics.record("x402PaywallHits", { isOperatorTest });
+              return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
+            }
+            const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+              storeHandle: "quantgap",
+              productId: "quantgap-crypto-funding-micro",
+              paidUsdc: verification.paidUsdc,
+              grantedTier: verification.grantedTier,
+              payerAddress: verification.payerAddress,
+              settledViaFacilitator: true,
+            });
+            if (!atomicClaim.ok) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            metrics.record("paidOrdersCount", { isOperatorTest });
+            metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+            settlementMode = `X402_FACILITATOR_${verification.grantedTier}_MICRO`;
+            xPaymentResponseHeader = verification.xPaymentResponseHeader || "";
+            paymentReceipt = {
+              txHash: verification.txHash,
+              payerAddress: verification.payerAddress,
+              recipientAddress: verification.recipientAddress,
+              paidUsdc: verification.paidUsdc,
+              grantedTier: verification.grantedTier,
+              chainId: 8453,
+              settledViaFacilitator: true,
+            };
+            if (verification.grantedTier === "PASS_24H" || verification.grantedTier === "PASS_PACK_5") {
+              issuedAccessPass = await x402Ledger.issueAccessPass({
+                storeHandle: "quantgap",
+                tier: verification.grantedTier,
+                txHash: verification.txHash,
+                paidUsdc: verification.paidUsdc,
+                unitPriceUsdc: MICRO_PRICE_USDC,
+              });
+            }
+          } finally {
+            x402Ledger.releaseTxLock(lockKey);
+          }
+        } else {
+          if (!x402Ledger.tryAcquireTxLock(cleanTx)) {
+            return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already in flight or consumed." });
+          }
+          try {
+            if (await x402Ledger.isTxConsumed(cleanTx)) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            const verification = await verifyBaseMainnetUsdcPayment({
+              txHash: cleanTx,
+              expectedRecipient: quantgapStore.payoutWalletUsdc,
+              unitPriceUsdc: MICRO_PRICE_USDC,
+              fetchImpl,
+            });
+            if (!verification.ok) {
+              metrics.record("x402PaywallHits", { isOperatorTest });
+              return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
+            }
+            const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+              storeHandle: "quantgap",
+              productId: "quantgap-crypto-funding-micro",
+              paidUsdc: verification.paidUsdc,
+              grantedTier: verification.grantedTier,
+              payerAddress: verification.payerAddress,
+            });
+            if (!atomicClaim.ok) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            metrics.record("paidOrdersCount", { isOperatorTest });
+            metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+            settlementMode = `X402_BASE_MAINNET_${verification.grantedTier}_MICRO`;
+            paymentReceipt = {
+              txHash: verification.txHash,
+              blockNumber: verification.blockNumber,
+              payerAddress: verification.payerAddress,
+              recipientAddress: verification.recipientAddress,
+              paidUsdc: verification.paidUsdc,
+              grantedTier: verification.grantedTier,
+              chainId: 8453,
+            };
+            if (verification.grantedTier === "PASS_24H" || verification.grantedTier === "PASS_PACK_5") {
+              issuedAccessPass = await x402Ledger.issueAccessPass({
+                storeHandle: "quantgap",
+                tier: verification.grantedTier,
+                txHash: verification.txHash,
+                paidUsdc: verification.paidUsdc,
+                unitPriceUsdc: MICRO_PRICE_USDC,
+              });
+            }
+          } finally {
+            x402Ledger.releaseTxLock(cleanTx);
+          }
+        }
+
+        const overlay = await fetchRealtimeCryptoOverlay({ fetchImpl });
+        const microDeliverable = {
+          productId: "quantgap-crypto-funding-micro",
+          priceUsdc: MICRO_PRICE_USDC,
+          unlockedAtUtc: new Date().toISOString(),
+          realtimeFetchedAtUtc: overlay.realtimeFetchedAtUtc,
+          venuesQueried: overlay.venuesQueried,
+          trackedAssets: overlay.trackedAssets,
+          topCryptoPerpGaps: computeMultiVenueCryptoGaps(overlay),
+          permissionlessOnChainGaps: computePermissionlessOnChainPerpGaps(overlay),
+          hyperliquidSmartFlowOi: computeHyperliquidSmartFlowOi(overlay),
+          rawVenueQuotes: {
+            hyperliquidPerp: overlay.hyperliquidPerp,
+            dydxPerp: overlay.dydxPerp,
+            krakenFuturesPerp: overlay.krakenFuturesPerp,
+          },
+        };
+        const deliverableSha256 = crypto
+          .createHash("sha256")
+          .update(JSON.stringify(microDeliverable), "utf8")
+          .digest("hex");
+
+        const extraHeaders = xPaymentResponseHeader ? { "X-PAYMENT-RESPONSE": xPaymentResponseHeader } : {};
+        return sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            status: 200,
+            settlementMode,
+            ...(paymentReceipt ? { paymentReceipt } : {}),
+            ...(accessPassStatus ? { accessPassStatus } : {}),
+            ...(issuedAccessPass ? { issuedAccessPass } : {}),
+            deliverableSha256,
+            deliverable: microDeliverable,
+          },
+          extraHeaders
+        );
+      }
+
       if (
         req.method === "GET" &&
         (url.pathname === "/.well-known/x402" ||
@@ -594,6 +924,31 @@ export async function createProofMarketServer({
         const stores = engine.listCommercialStores({ baseUrl });
         const builderCodes = getConfiguredBaseBuilderCodes();
         const resources = [];
+        const qgStore = engine.getStore("quantgap", baseUrl);
+        if (qgStore) {
+          const microChallenge = buildStandardX402Challenge({
+            resourceUrl: `${baseUrl}/api/quantgap/micro/crypto-funding`,
+            productTitle: "QuantGap Atomic Live Crypto Perp Funding & Hyperliquid Smart Flow OI ($0.005 Micro)",
+            productId: "quantgap-crypto-funding-micro",
+            storeHandle: "quantgap",
+            unitPriceUsdc: 0.005,
+            payTo: qgStore.payoutWalletUsdc,
+            httpMethod: "GET",
+          });
+          resources.push({
+            id: "quantgap/quantgap-crypto-funding-micro",
+            storeHandle: "quantgap",
+            productId: "quantgap-crypto-funding-micro",
+            title: "QuantGap Atomic Live Crypto Perp Funding & Hyperliquid Smart Flow OI",
+            description: "Ultra-fast $0.005 USDC pay-per-call live funding APR divergences, mark spreads, and Hyperliquid OI congestion across 8 perp assets and 3 venues.",
+            category: "crypto_perp_funding_and_arbitrage",
+            endpoint: `${baseUrl}/api/quantgap/micro/crypto-funding`,
+            method: "GET",
+            pricingUsdc: { singleCall: 0.005, pack5CallsKey24h: 0.015, pack25CallsKey24h: 0.03 },
+            costMicroUsdc: 5000,
+            accepts: microChallenge.accepts,
+          });
+        }
         for (const s of stores) {
           const fullStore = engine.getStore(s.handle, baseUrl);
           if (!fullStore || !Array.isArray(fullStore.products)) continue;
@@ -643,7 +998,16 @@ export async function createProofMarketServer({
           erc8183EscrowContract: ERC8183_ESCROW_CONTRACT_BASE,
           prepaidPassSupport: {
             header: "x-access-pass-key",
-            tiers: ["PASS_PACK_5 (3x unit price = 5 zero-gas calls / 24h)", "PASS_24H (6x unit price = 25 zero-gas calls / 24h)"],
+            accountingUnit: "balanceMicroUsdc ($1.00 = 1,000,000 micro-USDC)",
+            tiers: [
+              "PASS_PACK_5 (3x unit price -> 5x unit credit balance / 24h)",
+              "PASS_24H (6x unit price -> 25x unit credit balance / 24h)",
+            ],
+          },
+          x402Facilitator: {
+            eip3009ExactSupported: true,
+            defaultFacilitatorUrl: process.env.X402_FACILITATOR_URL || DEFAULT_X402_FACILITATOR_URL,
+            directBaseTxHashFallback: true,
           },
           sampleUnlockedPreview: `${baseUrl}/api/quantgap/sample-unlocked`,
           resources,
@@ -712,6 +1076,7 @@ export async function createProofMarketServer({
           `- Commercial Stores (Opt-in): GET ${baseUrl}/api/stores`,
           `- QuantGap Free Live Pulse: GET ${baseUrl}/api/quantgap/pulse`,
           `- QuantGap Sample Unlocked v2.0 Preview (30d Historical): GET ${baseUrl}/api/quantgap/sample-unlocked`,
+          `- QuantGap Atomic Micro Crypto Perp Funding ($0.005 USDC x402 / EIP-3009 / 5,000 micro-USDC pm_pass_*): GET ${baseUrl}/api/quantgap/micro/crypto-funding`,
           `- QuantGap 4-Ocean Blind Gap Radar (Zero-Leak Live Alerts): GET ${baseUrl}/api/quantgap/gap-radar`,
           `- QuantGap Horizon-Aware Commit-Reveal Hall of Proof (24h/21d/30d/45d): GET ${baseUrl}/api/quantgap/hall-of-proof`,
           `- QuantGap Private AES-256-GCM Snapshot Ingest (Owner Auth): POST ${baseUrl}/api/quantgap/vault-ingest`,
@@ -972,20 +1337,22 @@ export async function createProofMarketServer({
         return sendJson(res, quote.ok ? 200 : quote.status, quote);
       }
 
-      // Automatic x402 Base Mainnet USDC Payment Verification, Prepaid Pass Redemption & Real-Time Delivery
+      // Automatic x402 Base Mainnet USDC Payment Verification, EIP-3009 Facilitator Settlement & Micro-USDC Pass Redemption
       if (req.method === "POST" && url.pathname === "/api/x402/fulfill") {
         if (!enforceRateLimit("x402-fulfill", 60, 5 * 60_000)) return;
         const body = await readJsonBody(req);
+        const rawXPayment = String(req.headers["x-payment"] || req.headers["payment-signature"] || "").trim();
         const paymentTxHash =
           body?.paymentTxHash ||
           req.headers["x-payment-tx-hash"] ||
-          extractTxHashFromXPaymentHeader(req.headers["x-payment"]) ||
+          extractTxHashFromXPaymentHeader(rawXPayment) ||
           "";
         const accessPassKey = body?.accessPassKey || req.headers["x-access-pass-key"] || "";
         const result = await fulfillProductOrder({
           handle: body?.handle || body?.storeHandle,
           productId: body?.productId,
           paymentTxHash,
+          rawXPaymentHeader: rawXPayment,
           accessPassKey,
           isOperatorTest,
         });
@@ -993,16 +1360,18 @@ export async function createProofMarketServer({
         if (status === 402) {
           metrics.record("x402PaywallHits", { isOperatorTest });
         }
-        const x402Headers =
-          status === 402 && Array.isArray(result.accepts)
-            ? {
-                "X-PAYMENT-REQUIRED": Buffer.from(
-                  JSON.stringify({ x402Version: result.x402Version || 1, accepts: result.accepts }),
-                  "utf8"
-                ).toString("base64"),
-              }
-            : {};
-        return sendJson(res, status, result, x402Headers);
+        const extraHeaders = {};
+        if (status === 402 && Array.isArray(result.accepts)) {
+          extraHeaders["X-PAYMENT-REQUIRED"] = Buffer.from(
+            JSON.stringify({ x402Version: result.x402Version || 1, accepts: result.accepts }),
+            "utf8"
+          ).toString("base64");
+        }
+        if (result.xPaymentResponseHeader) {
+          extraHeaders["X-PAYMENT-RESPONSE"] = result.xPaymentResponseHeader;
+        }
+        const { xPaymentResponseHeader: _omitHdr, ...publicResult } = result;
+        return sendJson(res, status, publicResult, extraHeaders);
       }
 
       // Self-Serve Base Mainnet ERC-8183 Escrow Bundle Builder (orders >= $0.50 USDC, tagged with ERC-8021)
