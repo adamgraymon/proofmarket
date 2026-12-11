@@ -283,8 +283,8 @@ export function parseX402Eip3009PaymentHeader(rawHeader) {
       if (!/^\d+$/.test(String(auth.value || ""))) return null;
       return {
         x402Version: Number(obj.x402Version || 1),
-        scheme: String(obj.scheme || "exact").toLowerCase(),
-        network: String(obj.network || "base").toLowerCase(),
+        scheme: String(obj.scheme || obj.accepted?.scheme || "exact").toLowerCase(),
+        network: String(obj.network || obj.accepted?.network || "base").toLowerCase(),
         payload: {
           signature: sig,
           authorization: {
@@ -388,31 +388,94 @@ export async function verifyAndSettleWithX402Facilitator({
     return baseHeaders;
   };
 
-  // Match the exact option from accepts[] if available, otherwise fall back to singleCall requirements
-  const reqOption = {
-    ...(paymentRequirements || {}),
-    maxAmountRequired: String(authUnits),
-    payTo: expectedRecipient,
-    asset: BASE_MAINNET_USDC_CHECKSUM,
-    network: "base",
-    scheme: "exact",
+  // Build strictly spec-compliant x402 v1 and v2 facilitator request bodies (no extra/non-standard keys)
+  const cleanResourceUrl = String(paymentRequirements?.resource || "https://proofmarket-z9dq.onrender.com/api/x402/fulfill");
+  const cleanDescription = String(paymentRequirements?.description || "QuantGap deterministic telemetry");
+  const cleanMimeType = String(paymentRequirements?.mimeType || "application/json");
+  const cleanTimeoutSec = Number(paymentRequirements?.maxTimeoutSeconds || 120);
+  const cleanPayTo = String(expectedRecipient || "").trim();
+  const amountStr = String(authUnits);
+  const usdcExtra = { name: "USD Coin", version: "2" };
+
+  const buildV1Body = () =>
+    JSON.stringify({
+      x402Version: 1,
+      paymentPayload: {
+        x402Version: 1,
+        scheme: "exact",
+        network: "base",
+        payload: parsed.payload,
+      },
+      paymentRequirements: {
+        scheme: "exact",
+        network: "base",
+        maxAmountRequired: amountStr,
+        resource: cleanResourceUrl,
+        description: cleanDescription,
+        mimeType: cleanMimeType,
+        payTo: cleanPayTo,
+        maxTimeoutSeconds: cleanTimeoutSec,
+        asset: BASE_MAINNET_USDC_CHECKSUM,
+        extra: usdcExtra,
+      },
+    });
+
+  const buildV2Body = () => {
+    const v2Req = {
+      scheme: "exact",
+      network: "eip155:8453",
+      asset: BASE_MAINNET_USDC_CHECKSUM,
+      amount: amountStr,
+      payTo: cleanPayTo,
+      maxTimeoutSeconds: cleanTimeoutSec,
+      extra: usdcExtra,
+    };
+    return JSON.stringify({
+      x402Version: 2,
+      paymentPayload: {
+        x402Version: 2,
+        accepted: v2Req,
+        payload: parsed.payload,
+        resource: {
+          url: cleanResourceUrl,
+          description: cleanDescription,
+          mimeType: cleanMimeType,
+        },
+      },
+      paymentRequirements: v2Req,
+    });
   };
-  const bodyPayload = JSON.stringify({
-    x402Version: 1,
-    paymentHeader: String(rawPaymentHeader || ""),
-    paymentPayload: parsed.rawObject,
-    paymentRequirements: reqOption,
-  });
+
+  // Prefer v2 envelope on Coinbase CDP /platform/v2/x402 (or when client sent x402Version 2 / CAIP-2),
+  // with automatic fallback to v1 if needed.
+  const preferV2 = parsed.x402Version === 2 || parsed.network === "eip155:8453" || cleanBase.includes("/v2/x402");
+  let activeBody = preferV2 ? buildV2Body() : buildV1Body();
 
   // Step 1: /verify
   let verifyJson = null;
   try {
-    const vResp = await fetchImpl(`${cleanBase}/verify`, {
+    let vResp = await fetchImpl(`${cleanBase}/verify`, {
       method: "POST",
       headers: buildHeadersForAction("verify"),
-      body: bodyPayload,
+      body: activeBody,
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (vResp.status === 400) {
+      const altBody = preferV2 ? buildV1Body() : buildV2Body();
+      const vRetry = await fetchImpl(`${cleanBase}/verify`, {
+        method: "POST",
+        headers: buildHeadersForAction("verify"),
+        body: altBody,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (vRetry.ok) {
+        vResp = vRetry;
+        activeBody = altBody;
+      } else {
+        const errSnippet = await vRetry.text().catch(() => "");
+        console.warn("[x402-facilitator] /verify HTTP 400 after v1+v2 attempt:", errSnippet.slice(0, 240));
+      }
+    }
     if (!vResp.ok) {
       return { ok: false, error: "FACILITATOR_VERIFY_HTTP_ERROR", reason: `x402 facilitator /verify returned HTTP ${vResp.status}.` };
     }
@@ -434,10 +497,12 @@ export async function verifyAndSettleWithX402Facilitator({
     const sResp = await fetchImpl(`${cleanBase}/settle`, {
       method: "POST",
       headers: buildHeadersForAction("settle"),
-      body: bodyPayload,
+      body: activeBody,
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!sResp.ok) {
+      const errSnippet = await sResp.text().catch(() => "");
+      console.warn("[x402-facilitator] /settle HTTP error:", sResp.status, errSnippet.slice(0, 240));
       return { ok: false, error: "FACILITATOR_SETTLE_HTTP_ERROR", reason: `x402 facilitator /settle returned HTTP ${sResp.status}.` };
     }
     settleJson = await sResp.json();
