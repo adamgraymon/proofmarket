@@ -188,12 +188,24 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   assert.equal(deepResp.ok, true);
   assert.equal(deepResp.x402PaidDeepDossier.escrowContract, "0xd4f77bf843b3c359b233aca46d7ff6604cbd0a5e");
 
-  // 6. Persistent Redis/Memory telemetry metrics endpoint (/api/metrics)
+  // 6. Persistent Redis/Memory telemetry metrics endpoint (/api/metrics) + x402 Bazaar + Sample v2.0 Preview
+  const bazaar = await fetch(`${base}/.well-known/x402-bazaar.json`).then((r) => r.json());
+  assert.equal(bazaar.x402Version, 1);
+  assert.equal(bazaar.asset, BASE_MAINNET_USDC_CHECKSUM);
+  assert.ok(Array.isArray(bazaar.resources) && bazaar.resources.length >= 2);
+
+  const sampleUnlocked = await fetch(`${base}/api/quantgap/sample-unlocked`).then((r) => r.json());
+  assert.equal(sampleUnlocked.ok, true);
+  assert.equal(sampleUnlocked.mode, "HISTORICAL_EXPIRED_SAMPLE_PREVIEW");
+  assert.ok(sampleUnlocked.sampleDeliverable?.telemetry?.proprietary_alpha_composite?.composite_score_0_100 > 0);
+
   const metricsResp = await fetch(`${base}/api/metrics`).then((r) => r.json());
   assert.equal(metricsResp.ok, true);
   assert.ok(metricsResp.counters.translatorViews >= 1);
   assert.ok(metricsResp.counters.crossAiTranslations >= 1);
   assert.ok(metricsResp.counters.deepAuditRequests >= 1);
+  assert.ok(metricsResp.conversionFunnel?.x402PaywallHitsRest >= 1);
+  assert.ok(metricsResp.conversionFunnel?.sampleUnlockedViews >= 1);
 });
 
 test("QuantGap Blind Live Gap Radar: detects real gaps with unique liveGapId and zero identity/ticker leak before payment", () => {

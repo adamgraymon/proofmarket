@@ -52,8 +52,10 @@ import {
   ERC8183_MIN_ORDER_USDC,
   buildErc8183EscrowOrderPlan,
   getBaseBuilderAttributionMeta,
+  getConfiguredBaseBuilderCodes,
 } from "./baseOnchainBuilders.js";
 import {
+  BASE_MAINNET_USDC_CHECKSUM,
   X402FulfillmentLedger,
   buildUnlockedProductDeliverable,
   extractTxHashFromXPaymentHeader,
@@ -469,6 +471,185 @@ export async function createProofMarketServer({
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/api/quantgap/sample-unlocked") {
+        metrics.record("quantgapSampleUnlockedViews", { isOperatorTest });
+        return sendJson(res, 200, {
+          ok: true,
+          mode: "HISTORICAL_EXPIRED_SAMPLE_PREVIEW",
+          notice:
+            "Illustrative 30-day expired v2.0 payload showing exact fields unlocked by Base Mainnet x402 USDC ($0.05 single call, $0.15 5-call pm_pass_*, $0.30 25-call pm_pass_*). Zero live alpha is leaked here.",
+          schemaVersion: "quantgap-alpha-v2.0",
+          sampleDeliverable: {
+            integrity: {
+              sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              algorithm: "SHA-256 (Canonical JSON)",
+              verifyOfflineCommand: "python verify_snapshot.py --file unlocked_snapshot.json",
+            },
+            telemetry: {
+              schema_version: "quantgap-alpha-v2.0",
+              commit_id: "qg-20261108-2120-SAMPLE",
+              generated_at_utc: "2026-11-08T21:20:00+00:00",
+              proprietary_alpha_composite: {
+                model_version: "quantgap-proprietary-composite-v2.0",
+                composite_score_0_100: 74.6,
+                conviction_tier: "HIGH_CONVICTION",
+                suggested_position_scale: 0.75,
+                dominant_alpha_driver: "spread_mean_reversion_score",
+                sub_scores: {
+                  energy_physical_score: 76.2,
+                  spread_mean_reversion_score: 88.4,
+                  csuite_insider_score: 64.0,
+                  crypto_carry_score: 61.5,
+                },
+                sec_universe_size: 18,
+                sec_discretionary_buy_tickers: ["LMT"],
+                top_actionable_opportunities: [
+                  {
+                    ocean: "ENERGY_SPREAD",
+                    instrument: "BRENT_VS_WTI",
+                    direction: "LONG_BRENT_SHORT_WTI",
+                    zscore_60d: -2.14,
+                    vol_gate: "CLEAN_MEAN_REVERSION",
+                  },
+                  {
+                    ocean: "SEC_CSUITE_INSIDERS",
+                    ticker: "LMT",
+                    sector: "DEFENSE",
+                    signal: "INSIDER_OPEN_MARKET_BUY",
+                    open_market_buys_usd_14d: 312500.0,
+                    conviction_score: 64.0,
+                  },
+                ],
+              },
+              physical_energy_and_tankers: {
+                eia_report_date: "2026-11-06",
+                cushing_ok_stocks_mmbbl: 24.12,
+                cushing_utilization_pct: 30.9,
+                cushing_flow_4w_mmbbl: -3.14,
+                gulf_padd3_flow_4w_mmbbl: -4.22,
+                tanker_vlcc_arrivals_4w_mmbpd: 6.18,
+                tanker_vlcc_departures_4w_mmbpd: 4.35,
+                natgas_underground_storage_bcf: 3812,
+                natgas_vs_5y_mean_bcf: 164,
+              },
+              verified_statistical_arbitrage_gaps: {
+                brent_vs_wti_spread: {
+                  as_of_date: "2026-11-06",
+                  price_a: 74.18,
+                  price_b: 71.06,
+                  raw_spread: 3.12,
+                  zscore_60d: -2.14,
+                  zscore_velocity_5d: -0.68,
+                  vol_ratio_20d_60d: 1.09,
+                  vol_regime_gate: "CLEAN_MEAN_REVERSION",
+                  vol_adjusted_size_scale: 1.0,
+                  proprietary_direction_hint: "LONG_BRENT_SHORT_WTI",
+                  regime: "EXTREME_LOW_A_VS_B",
+                },
+              },
+              sec_edgar_form4_pulse_14d: [
+                {
+                  ticker: "LMT",
+                  sector: "DEFENSE",
+                  form4_count_14d: 3,
+                  plan_10b51_filings_14d: 1,
+                  open_market_buys_usd_14d: 312500.0,
+                  discretionary_buys_usd_14d: 312500.0,
+                  discretionary_sells_usd_14d: 0.0,
+                  proprietary_conviction_score: 64.0,
+                  signal: "INSIDER_OPEN_MARKET_BUY",
+                  notable_buys: [
+                    {
+                      filing_date: "2026-11-05",
+                      owner: "SAMPLE OFFICER (HISTORICAL)",
+                      role: "Chief Financial Officer",
+                      role_weight: 2.0,
+                      is_10b5_1_plan: false,
+                      usd: 312500.0,
+                      shares: 625,
+                    },
+                  ],
+                },
+              ],
+              crypto_cash_and_carry_arbitrage: {
+                binance_btc: { mark_price: 89420.5, funding_8h_pct: 0.0185, annualized_apr_pct: 20.26 },
+                hyperliquid_btc: { mark_price: 89488.0, funding_1h_pct: 0.0041, annualized_apr_pct: 35.92 },
+              },
+            },
+          },
+          unlockLiveNow: {
+            storefrontUrl: `${baseUrl}/@quantgap`,
+            x402FulfillEndpoint: `${baseUrl}/api/x402/fulfill`,
+            pricingUsdc: { singleCall: 0.05, pack5CallsKey24h: 0.15, pack25CallsKey24h: 0.3 },
+          },
+        });
+      }
+
+      if (
+        req.method === "GET" &&
+        (url.pathname === "/.well-known/x402" ||
+          url.pathname === "/.well-known/x402.json" ||
+          url.pathname === "/.well-known/x402-bazaar.json")
+      ) {
+        const stores = engine.listCommercialStores({ baseUrl });
+        const builderCodes = getConfiguredBaseBuilderCodes();
+        const resources = [];
+        for (const s of stores) {
+          const fullStore = engine.getStore(s.handle, baseUrl);
+          if (!fullStore || !Array.isArray(fullStore.products)) continue;
+          for (const p of fullStore.products) {
+            if (!p?.integrity?.intact || Number(p.priceUsdc || 0) <= 0) continue;
+            const quote = engine.createCommercialCheckoutQuote({ handle: fullStore.handle, productId: p.id });
+            if (!quote.ok || !Array.isArray(quote.accepts)) continue;
+            resources.push({
+              id: `${fullStore.handle}/${p.id}`,
+              storeHandle: fullStore.handle,
+              productId: p.id,
+              title: p.title,
+              description: p.description,
+              category: fullStore.category,
+              endpoint: `${baseUrl}/api/x402/fulfill`,
+              method: "POST",
+              requestBodySchema: {
+                handle: fullStore.handle,
+                productId: p.id,
+                paymentTxHash: "0x... (optional if using X-PAYMENT header or pm_pass_* key)",
+                accessPassKey: "pm_pass_... (optional prepaid key for 5 or 25 zero-gas calls)",
+              },
+              mcpEndpoint: `${baseUrl}/s/${fullStore.handle}/mcp`,
+              a2aEndpoint: `${baseUrl}/s/${fullStore.handle}/a2a`,
+              pricingUsdc: {
+                singleCall: Number(p.priceUsdc),
+                pack5CallsKey24h: Number((Number(p.priceUsdc) * 3).toFixed(4)),
+                pack25CallsKey24h: Number((Number(p.priceUsdc) * 6).toFixed(4)),
+              },
+              accepts: quote.accepts,
+            });
+          }
+        }
+        return sendJson(res, 200, {
+          x402Version: 1,
+          bazaarCatalogVersion: "1.0",
+          service: "ProofMarket",
+          verifiedBy: "VERITAS-8183",
+          network: "base",
+          chainId: 8453,
+          asset: BASE_MAINNET_USDC_CHECKSUM,
+          baseBuilderAttribution: {
+            standard: "ERC-8021",
+            active: builderCodes.length > 0,
+            builderCodes,
+          },
+          erc8183EscrowContract: ERC8183_ESCROW_CONTRACT_BASE,
+          prepaidPassSupport: {
+            header: "x-access-pass-key",
+            tiers: ["PASS_PACK_5 (3x unit price = 5 zero-gas calls / 24h)", "PASS_24H (6x unit price = 25 zero-gas calls / 24h)"],
+          },
+          sampleUnlockedPreview: `${baseUrl}/api/quantgap/sample-unlocked`,
+          resources,
+        });
+      }
+
       if (req.method === "GET" && url.pathname === "/sitemap.xml") {
         const lastmod = new Date().toISOString().slice(0, 10);
         const stores = engine.listCommercialStores({ baseUrl });
@@ -483,6 +664,8 @@ export async function createProofMarketServer({
           ["/api/proofs/scorecard", "0.96"],
           ["/llms.txt", "0.95"],
           ["/.well-known/agent.json", "0.95"],
+          ["/.well-known/x402-bazaar.json", "0.95"],
+          ["/api/quantgap/sample-unlocked", "0.94"],
           ...stores.map((s) => [`/@${s.handle}`, "0.94"]),
         ];
         const xml = [
@@ -528,9 +711,11 @@ export async function createProofMarketServer({
           "## Public APIs & Verification",
           `- Commercial Stores (Opt-in): GET ${baseUrl}/api/stores`,
           `- QuantGap Free Live Pulse: GET ${baseUrl}/api/quantgap/pulse`,
+          `- QuantGap Sample Unlocked v2.0 Preview (30d Historical): GET ${baseUrl}/api/quantgap/sample-unlocked`,
           `- QuantGap 4-Ocean Blind Gap Radar (Zero-Leak Live Alerts): GET ${baseUrl}/api/quantgap/gap-radar`,
           `- QuantGap Horizon-Aware Commit-Reveal Hall of Proof (24h/21d/30d/45d): GET ${baseUrl}/api/quantgap/hall-of-proof`,
           `- QuantGap Private AES-256-GCM Snapshot Ingest (Owner Auth): POST ${baseUrl}/api/quantgap/vault-ingest`,
+          `- x402 Bazaar Machine-Readable Discovery Catalog: GET ${baseUrl}/.well-known/x402-bazaar.json`,
           `- Base Mainnet x402 USDC Auto-Fulfillment (1x Single / 3x 5-Gap / 6x 25-Gap): POST ${baseUrl}/api/x402/fulfill`,
           `- Base Mainnet ERC-8183 Non-Custodial Escrow Prepare & Verify (>= $0.50 USDC, ERC-8021 attributed): POST ${baseUrl}/api/escrow/prepare · POST ${baseUrl}/api/escrow/verify`,
           `- Local AI Extensions Catalog (Ollama / LM Studio / Claude Desktop / Cursor / OpenWebUI / Antigravity): GET ${baseUrl}/api/extensions`,
@@ -805,6 +990,9 @@ export async function createProofMarketServer({
           isOperatorTest,
         });
         const status = result.status || (result.ok ? 200 : 400);
+        if (status === 402) {
+          metrics.record("x402PaywallHits", { isOperatorTest });
+        }
         const x402Headers =
           status === 402 && Array.isArray(result.accepts)
             ? {
@@ -1039,6 +1227,9 @@ export async function createProofMarketServer({
                 accessPassKey,
                 isOperatorTest,
               });
+              if (fulfilled.status === 402) {
+                metrics.record("x402PaywallHitsMcp", { isOperatorTest });
+              }
               return sendJson(res, 200, {
                 jsonrpc: "2.0",
                 id: rpc?.id ?? null,
@@ -1049,6 +1240,8 @@ export async function createProofMarketServer({
                 },
               });
             }
+          } else {
+            metrics.record("x402PaywallHitsMcp", { isOperatorTest });
           }
         }
         const resp = engine.handleStoreMcpJsonRpc(handle, rpc, { baseUrl });

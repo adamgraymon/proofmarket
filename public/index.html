@@ -1067,6 +1067,7 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
                   <button class="btn" data-quantgap-tier="PASS_PACK_5" onclick="payQuantGapSelectedWithWallet('PASS_PACK_5')">Pay $0.15 (5-Gap · 24h)</button>
                   <button class="btn" data-quantgap-tier="PASS_24H" onclick="payQuantGapSelectedWithWallet('PASS_24H')">Pay $0.30 (25-Gap · 24h)</button>
                   <button class="btn btn-ghost" onclick="requestQuote('quantgap', document.getElementById('gapUnlockProduct')?.value || '${esc(defaultUnlockProd)}')">Mobile / Agent Quote</button>
+                  <button class="btn btn-ghost" onclick="previewQuantGapSampleUnlocked()">Inspect Sample v2.0 JSON (Free)</button>
                 </div>
                 <div id="savedPassBar_quantgap">${renderSavedPassShortcut("quantgap", "gapUnlockOutput")}</div>
                 <details id="gapManualRedeemDetails" style="margin-top:8px;">
@@ -1140,6 +1141,21 @@ Payout Wallet: ${esc(store.payoutWalletUsdc)} (Creator keeps 91% / ProofMarket 9
       });
       const data = await resp.json();
       renderFulfillmentResult(out, handle, data);
+    }
+
+    async function previewQuantGapSampleUnlocked() {
+      const out = document.getElementById("gapUnlockOutput");
+      if (!out) return;
+      out.innerHTML = `<div class="status-box muted">Loading 30-day historical unlocked v2.0 schema preview...</div>`;
+      try {
+        const data = await fetch("/api/quantgap/sample-unlocked").then((r) => r.json());
+        out.innerHTML = `<div class="status-box" style="border-color:var(--green-border);background:var(--green-dim);margin-bottom:8px;">
+          <b style="color:#4ade80;">Sample Unlocked v2.0 Payload (30d Historical Preview — Zero Live Alpha Leaked)</b><br/>
+          <span class="dim">Shows exact fields unlocked by $0.05 USDC (or 1 credit from a $0.15 / $0.30 <code>pm_pass_*</code> key): Composite Score 0–100, Vol-Regime Gate, 18-Ticker anti-10b5-1 SEC C-Suite buyers, VLCC flows &amp; Perp APRs.</span>
+        </div><pre>${esc(JSON.stringify(data, null, 2))}</pre>`;
+      } catch (err) {
+        out.innerHTML = `<div class="status-box"><span class="pill pill-red">ERROR</span> ${esc(err.message)}</div>`;
+      }
     }
 
     function payQuantGapSelectedWithWallet(tier) {
