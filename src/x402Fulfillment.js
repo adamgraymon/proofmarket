@@ -189,22 +189,75 @@ export function buildStandardX402Challenge({
       return null;
     }
   };
+  const cleanMethod = String(httpMethod || "POST").toUpperCase();
+  const isQueryMethod = cleanMethod === "GET" || cleanMethod === "HEAD" || cleanMethod === "DELETE";
+  const bazaarInfoInput = isQueryMethod
+    ? { type: "http", method: cleanMethod }
+    : {
+        type: "http",
+        method: cleanMethod,
+        bodyType: "json",
+        body: {
+          handle: storeHandle || "quantgap",
+          productId: productId || "quantgap-physical-macro-snapshot",
+        },
+      };
+  const bazaarInfoOutput = {
+    type: "json",
+    example: bazaarMeta?.exampleOutput || {
+      ok: true,
+      deliverableSha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      deliverable: { productId: productId || "quantgap-crypto-funding-micro", priceUsdc: Number(unitPriceUsdc) },
+    },
+  };
+  const bazaarOfficialExtension = {
+    info: {
+      input: bazaarInfoInput,
+      output: bazaarInfoOutput,
+    },
+    schema: {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      properties: {
+        input: {
+          type: "object",
+          properties: {
+            type: { type: "string", const: "http" },
+            method: { type: "string", enum: [cleanMethod] },
+            ...(isQueryMethod
+              ? {}
+              : {
+                  bodyType: { type: "string", enum: ["json"] },
+                  body: {
+                    type: "object",
+                    properties: {
+                      handle: { type: "string" },
+                      productId: { type: "string" },
+                    },
+                    required: ["handle", "productId"],
+                  },
+                }),
+          },
+          required: isQueryMethod ? ["type", "method"] : ["type", "method", "bodyType", "body"],
+        },
+        output: {
+          type: "object",
+          properties: {
+            type: { type: "string" },
+            example: { type: "object" },
+          },
+          required: ["type"],
+        },
+      },
+      required: ["input"],
+    },
+  };
   const discoveryExtension = {
     discoverable: true,
     category: bazaarMeta?.category || "financial_data_and_quant",
     tags: bazaarMeta?.tags || ["x402", "base", "usdc", "quant", "deterministic", "sha256"],
-    inputSchema: bazaarMeta?.inputSchema || {
-      type: "http",
-      method: httpMethod,
-      bodyType: httpMethod === "POST" ? "json" : undefined,
-      bodyFields:
-        httpMethod === "POST"
-          ? {
-              handle: { type: "string", required: true, example: storeHandle || "quantgap" },
-              productId: { type: "string", required: true, example: productId || "quantgap-physical-macro-snapshot" },
-            }
-          : undefined,
-    },
+    ...bazaarOfficialExtension,
+    inputSchema: bazaarMeta?.inputSchema || bazaarInfoInput,
     outputSchema: bazaarMeta?.outputSchema || {
       type: "object",
       properties: {
@@ -213,6 +266,14 @@ export function buildStandardX402Challenge({
         deliverable: { type: "object" },
       },
     },
+  };
+  const howToPay = {
+    oneLine:
+      `Pay $${round6(unitPriceUsdc)} USDC (${unitMicro} micro-USDC) gasless via Base Mainnet x402 EIP-3009 (X-PAYMENT header), OR pass a prepaid pm_pass_* key in x-access-pass-key.`,
+    pythonSdk: "pip install quantgap-sdk",
+    agentKitPlugin: "npm install @adamgraymon/quantgap-agentkit",
+    webCheckout1ClickGasless: "https://proofmarket-z9dq.onrender.com/@quantgap",
+    freeSampleUnlocked: "https://proofmarket-z9dq.onrender.com/api/quantgap/sample-unlocked",
   };
   const mkOption = (t) => {
     const micro = toMicro(t.priceUsdc);
@@ -253,6 +314,7 @@ export function buildStandardX402Challenge({
   return {
     x402Version: 1,
     error: "Payment Required (Base Mainnet USDC via x402)",
+    howToPay,
     erc8021Attribution: attribution,
     extensions: {
       bazaar: discoveryExtension,
@@ -420,7 +482,7 @@ export async function verifyAndSettleWithX402Facilitator({
       },
     });
 
-  const buildV2Body = () => {
+  const buildV2Body = ({ includeBazaarExt = true } = {}) => {
     const v2Req = {
       scheme: "exact",
       network: "eip155:8453",
@@ -430,6 +492,11 @@ export async function verifyAndSettleWithX402Facilitator({
       maxTimeoutSeconds: cleanTimeoutSec,
       extra: usdcExtra,
     };
+    const rawBazaar = paymentRequirements?.extra?.bazaar;
+    const bazaarExt =
+      includeBazaarExt && rawBazaar?.info && rawBazaar?.schema
+        ? { bazaar: { info: rawBazaar.info, schema: rawBazaar.schema } }
+        : null;
     return JSON.stringify({
       x402Version: 2,
       paymentPayload: {
@@ -438,18 +505,19 @@ export async function verifyAndSettleWithX402Facilitator({
         payload: parsed.payload,
         resource: {
           url: cleanResourceUrl,
-          description: cleanDescription,
+          description: cleanDescription.slice(0, 280),
           mimeType: cleanMimeType,
         },
+        ...(bazaarExt ? { extensions: bazaarExt } : {}),
       },
       paymentRequirements: v2Req,
     });
   };
 
-  // Prefer v2 envelope on Coinbase CDP /platform/v2/x402 (or when client sent x402Version 2 / CAIP-2),
-  // with automatic fallback to v1 if needed.
+  // Prefer v2 envelope (with official Bazaar discovery extension for CDP cataloging),
+  // falling back cleanly to v2-without-extensions and v1 if a strict facilitator rejects extensions.
   const preferV2 = parsed.x402Version === 2 || parsed.network === "eip155:8453" || cleanBase.includes("/v2/x402");
-  let activeBody = preferV2 ? buildV2Body() : buildV1Body();
+  let activeBody = preferV2 ? buildV2Body({ includeBazaarExt: true }) : buildV1Body();
 
   // Step 1: /verify
   let verifyJson = null;
@@ -461,19 +529,26 @@ export async function verifyAndSettleWithX402Facilitator({
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (vResp.status === 400) {
-      const altBody = preferV2 ? buildV1Body() : buildV2Body();
-      const vRetry = await fetchImpl(`${cleanBase}/verify`, {
-        method: "POST",
-        headers: buildHeadersForAction("verify"),
-        body: altBody,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (vRetry.ok) {
+      const candidates = preferV2
+        ? [buildV2Body({ includeBazaarExt: false }), buildV1Body()]
+        : [buildV2Body({ includeBazaarExt: true }), buildV2Body({ includeBazaarExt: false })];
+      for (const altBody of candidates) {
+        const vRetry = await fetchImpl(`${cleanBase}/verify`, {
+          method: "POST",
+          headers: buildHeadersForAction("verify"),
+          body: altBody,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (vRetry.ok) {
+          vResp = vRetry;
+          activeBody = altBody;
+          break;
+        }
         vResp = vRetry;
-        activeBody = altBody;
-      } else {
-        const errSnippet = await vRetry.text().catch(() => "");
-        console.warn("[x402-facilitator] /verify HTTP 400 after v1+v2 attempt:", errSnippet.slice(0, 240));
+      }
+      if (!vResp.ok) {
+        const errSnippet = await vResp.text().catch(() => "");
+        console.warn("[x402-facilitator] /verify HTTP 400 after retries:", errSnippet.slice(0, 240));
       }
     }
     if (!vResp.ok) {
@@ -500,6 +575,10 @@ export async function verifyAndSettleWithX402Facilitator({
       body: activeBody,
       signal: AbortSignal.timeout(timeoutMs),
     });
+    const extFeedback = sResp.headers?.get?.("extension-responses") || "";
+    if (extFeedback) {
+      console.log("[x402-bazaar] EXTENSION-RESPONSES:", extFeedback.slice(0, 240));
+    }
     if (!sResp.ok) {
       const errSnippet = await sResp.text().catch(() => "");
       console.warn("[x402-facilitator] /settle HTTP error:", sResp.status, errSnippet.slice(0, 240));
