@@ -1170,3 +1170,58 @@ test("Zero-dependency Coinbase CDP JWT signer (Ed25519 EdDSA + EC P-256 ES256) &
   assert.ok(seenCalls[0].auth.startsWith("Bearer ") && seenCalls[1].auth.startsWith("Bearer "));
   assert.notEqual(seenCalls[0].auth, seenCalls[1].auth, "Each CDP request must sign a unique URI-scoped JWT");
 });
+
+test("Prepaid pm_pass_* header aliases: X-API-Key and Authorization Bearer pm_pass_* both redeem micro-USDC balance", async (t) => {
+  const wallet = "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4";
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [
+      { universe: [{ name: "BTC" }] },
+      [{ funding: "0.0001", openInterest: "1000", markPx: "90000", oraclePx: "90000", dayNtlVlm: "10000000" }],
+    ],
+  });
+  const { server, engine, x402Ledger } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+    ephemeralMemoryOnly: true,
+    fetchImpl: mockFetch,
+  });
+  if (!engine.getStore("quantgap", "http://127.0.0.1")) {
+    engine.stores.set("quantgap", {
+      handle: "quantgap",
+      displayName: "QuantGap",
+      payoutWalletUsdc: wallet,
+      products: [],
+    });
+  }
+  const pass = await x402Ledger.issueAccessPass({
+    storeHandle: "quantgap",
+    tier: "PASS_PACK_5",
+    txHash: `0x${"88".repeat(32)}`,
+    paidUsdc: 0.015,
+    unitPriceUsdc: 0.005,
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // 1. X-API-Key header alias works and deducts 5,000 micro-USDC
+  const r1 = await fetch(`${base}/api/quantgap/micro/crypto-funding`, {
+    headers: { "X-API-Key": pass.accessPassKey },
+  });
+  assert.equal(r1.status, 200);
+  const j1 = await r1.json();
+  assert.equal(j1.accessPassStatus.chargedMicroUsdc, 5000);
+  assert.equal(j1.accessPassStatus.remainingMicroUsdc, 15000);
+
+  // 2. Authorization: Bearer pm_pass_* alias works and deducts another 5,000 micro-USDC
+  const r2 = await fetch(`${base}/api/quantgap/micro/crypto-funding`, {
+    headers: { Authorization: `Bearer ${pass.accessPassKey}` },
+  });
+  assert.equal(r2.status, 200);
+  const j2 = await r2.json();
+  assert.equal(j2.accessPassStatus.chargedMicroUsdc, 5000);
+  assert.equal(j2.accessPassStatus.remainingMicroUsdc, 10000);
+});
