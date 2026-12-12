@@ -87,12 +87,25 @@ function sendJson(res, status, data, extraHeaders = {}) {
     ...SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment, x-payment-tx-hash, x-access-pass-key",
-    "Access-Control-Expose-Headers": "X-PAYMENT-REQUIRED, X-ProofMarket-Crypto",
+    "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment, payment-signature, x-payment-tx-hash, x-access-pass-key, x-api-key, authorization",
+    "Access-Control-Expose-Headers": "X-PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, X-ProofMarket-Crypto",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     ...extraHeaders,
   });
   res.end(body);
+}
+
+function extractAccessPassKey(req, bodyOrArgs = {}) {
+  const fromBody = String(bodyOrArgs?.accessPassKey || bodyOrArgs?.apiKey || "").trim();
+  if (fromBody) return fromBody;
+  const fromPassHdr = String(req?.headers?.["x-access-pass-key"] || "").trim();
+  if (fromPassHdr) return fromPassHdr;
+  const fromApiKeyHdr = String(req?.headers?.["x-api-key"] || "").trim();
+  if (fromApiKeyHdr) return fromApiKeyHdr;
+  const rawAuth = String(req?.headers?.authorization || "").trim();
+  const bearerMatch = rawAuth.match(/^Bearer\s+(pm_pass_[A-Za-z0-9_-]+)$/i);
+  if (bearerMatch) return bearerMatch[1];
+  return "";
 }
 
 function sendText(res, status, contentType, body) {
@@ -375,7 +388,7 @@ export async function createProofMarketServer({
         res.writeHead(204, {
           ...SECURITY_HEADERS,
           "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment-tx-hash, x-access-pass-key",
+          "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment, payment-signature, x-payment-tx-hash, x-access-pass-key, x-api-key, authorization",
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         });
         return res.end();
@@ -709,7 +722,7 @@ export async function createProofMarketServer({
           req.headers["x-payment-tx-hash"] ||
           extractTxHashFromXPaymentHeader(rawXPayment) ||
           "";
-        const accessPassKey = body?.accessPassKey || req.headers["x-access-pass-key"] || "";
+        const accessPassKey = extractAccessPassKey(req, body);
 
         const challenge = buildStandardX402Challenge({
           resourceUrl: `${baseUrl}/api/quantgap/micro/crypto-funding`,
@@ -935,7 +948,7 @@ export async function createProofMarketServer({
           req.headers["x-payment-tx-hash"] ||
           extractTxHashFromXPaymentHeader(rawXPayment) ||
           "";
-        const accessPassKey = body?.accessPassKey || req.headers["x-access-pass-key"] || "";
+        const accessPassKey = extractAccessPassKey(req, body);
 
         const challenge = buildStandardX402Challenge({
           resourceUrl: `${baseUrl}/api/quantgap/micro/hyperliquid-whales`,
@@ -1237,6 +1250,7 @@ export async function createProofMarketServer({
           erc8183EscrowContract: ERC8183_ESCROW_CONTRACT_BASE,
           prepaidPassSupport: {
             header: "x-access-pass-key",
+            headerAliases: ["X-API-Key", "Authorization: Bearer pm_pass_*"],
             accountingUnit: "balanceMicroUsdc ($1.00 = 1,000,000 micro-USDC)",
             tiers: [
               "PASS_PACK_5 (3x unit price -> 5x unit credit balance / 24h)",
@@ -1583,7 +1597,7 @@ export async function createProofMarketServer({
           req.headers["x-payment-tx-hash"] ||
           extractTxHashFromXPaymentHeader(rawXPayment) ||
           "";
-        const accessPassKey = body?.accessPassKey || req.headers["x-access-pass-key"] || "";
+        const accessPassKey = extractAccessPassKey(req, body);
         const result = await fulfillProductOrder({
           handle: body?.handle || body?.storeHandle,
           productId: body?.productId,
@@ -1817,7 +1831,7 @@ export async function createProofMarketServer({
         if (rpc?.method === "tools/call" && String(rpc?.params?.name || "").startsWith("buy_")) {
           const args = rpc?.params?.arguments || {};
           const paymentTxHash = args.paymentTxHash || req.headers["x-payment-tx-hash"] || "";
-          const accessPassKey = args.accessPassKey || req.headers["x-access-pass-key"] || "";
+          const accessPassKey = extractAccessPassKey(req, args);
           if (paymentTxHash || accessPassKey) {
             const store = engine.getStore(handle, baseUrl);
             const toolName = String(rpc.params.name);
@@ -1914,7 +1928,7 @@ export async function createProofMarketServer({
     }
   });
 
-  return { server, engine };
+  return { server, engine, x402Ledger };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

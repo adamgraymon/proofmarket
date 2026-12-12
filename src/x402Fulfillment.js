@@ -269,7 +269,7 @@ export function buildStandardX402Challenge({
   };
   const howToPay = {
     oneLine:
-      `Pay $${round6(unitPriceUsdc)} USDC (${unitMicro} micro-USDC) gasless via Base Mainnet x402 EIP-3009 (X-PAYMENT header), OR pass a prepaid pm_pass_* key in x-access-pass-key.`,
+      `Pay $${round6(unitPriceUsdc)} USDC (${unitMicro} micro-USDC) gasless via Base Mainnet x402 EIP-3009 (X-PAYMENT header), OR pass a prepaid pm_pass_* key via X-API-Key, x-access-pass-key, or Authorization: Bearer pm_pass_*.`,
     pythonSdk: "pip install quantgap-sdk",
     agentKitPlugin: "npm install @adamgraymon/quantgap-agentkit",
     webCheckout1ClickGasless: "https://proofmarket-z9dq.onrender.com/@quantgap",
