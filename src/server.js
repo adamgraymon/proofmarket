@@ -752,9 +752,17 @@ export async function createProofMarketServer({
         const cleanPass = String(accessPassKey || "").trim();
         const cleanTx = String(paymentTxHash || "").trim();
         const eip3009 = parseX402Eip3009PaymentHeader(rawXPayment);
+        const uaHeader = String(req.headers["user-agent"] || "");
 
         if (!cleanPass && !cleanTx && !eip3009) {
-          metrics.record("x402PaywallHits", { isOperatorTest });
+          metrics.recordX402PaywallHit({
+            route: "crypto-funding",
+            method: req.method,
+            reason: rawXPayment ? "UNPARSED_X_PAYMENT_HEADER" : "NO_PAYMENT_HEADER",
+            hadPaymentHeader: Boolean(rawXPayment),
+            userAgent: uaHeader,
+            isOperatorTest,
+          });
           const hdr = Buffer.from(JSON.stringify({ x402Version: 1, accepts: challenge.accepts }), "utf8").toString("base64");
           return sendJson(res, 402, { ok: false, status: 402, ...challenge }, { "X-PAYMENT-REQUIRED": hdr });
         }
@@ -768,7 +776,16 @@ export async function createProofMarketServer({
         if (cleanPass) {
           const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: MICRO_COST_UNITS });
           if (!passCheck.ok) {
-            if (passCheck.status === 402) metrics.record("x402PaywallHits", { isOperatorTest });
+            if (passCheck.status === 402) {
+              metrics.recordX402PaywallHit({
+                route: "crypto-funding",
+                method: req.method,
+                reason: passCheck.error || "INVALID_ACCESS_PASS",
+                hadPaymentHeader: true,
+                userAgent: uaHeader,
+                isOperatorTest,
+              });
+            }
             return sendJson(res, passCheck.status || 402, passCheck);
           }
           metrics.record("passRedemptionsCount", { isOperatorTest });
@@ -797,7 +814,14 @@ export async function createProofMarketServer({
               fetchImpl,
             });
             if (!verification.ok) {
-              metrics.record("x402PaywallHits", { isOperatorTest });
+              metrics.recordX402PaywallHit({
+                route: "crypto-funding",
+                method: req.method,
+                reason: verification.error || "X402_FACILITATOR_ERROR",
+                hadPaymentHeader: true,
+                userAgent: uaHeader,
+                isOperatorTest,
+              });
               return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
             }
             const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
@@ -851,7 +875,14 @@ export async function createProofMarketServer({
               fetchImpl,
             });
             if (!verification.ok) {
-              metrics.record("x402PaywallHits", { isOperatorTest });
+              metrics.recordX402PaywallHit({
+                route: "crypto-funding",
+                method: req.method,
+                reason: verification.error || "TX_VERIFICATION_FAILED",
+                hadPaymentHeader: true,
+                userAgent: uaHeader,
+                isOperatorTest,
+              });
               return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
             }
             const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
@@ -983,9 +1014,17 @@ export async function createProofMarketServer({
         const cleanPass = String(accessPassKey || "").trim();
         const cleanTx = String(paymentTxHash || "").trim();
         const eip3009 = parseX402Eip3009PaymentHeader(rawXPayment);
+        const uaHeader = String(req.headers["user-agent"] || "");
 
         if (!cleanPass && !cleanTx && !eip3009) {
-          metrics.record("x402PaywallHits", { isOperatorTest });
+          metrics.recordX402PaywallHit({
+            route: "hyperliquid-whales",
+            method: req.method,
+            reason: rawXPayment ? "UNPARSED_X_PAYMENT_HEADER" : "NO_PAYMENT_HEADER",
+            hadPaymentHeader: Boolean(rawXPayment),
+            userAgent: uaHeader,
+            isOperatorTest,
+          });
           const hdr = Buffer.from(JSON.stringify({ x402Version: 1, accepts: challenge.accepts }), "utf8").toString("base64");
           return sendJson(res, 402, { ok: false, status: 402, ...challenge }, { "X-PAYMENT-REQUIRED": hdr });
         }
@@ -999,7 +1038,16 @@ export async function createProofMarketServer({
         if (cleanPass) {
           const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: MICRO_COST_UNITS });
           if (!passCheck.ok) {
-            if (passCheck.status === 402) metrics.record("x402PaywallHits", { isOperatorTest });
+            if (passCheck.status === 402) {
+              metrics.recordX402PaywallHit({
+                route: "hyperliquid-whales",
+                method: req.method,
+                reason: passCheck.error || "INVALID_ACCESS_PASS",
+                hadPaymentHeader: true,
+                userAgent: uaHeader,
+                isOperatorTest,
+              });
+            }
             return sendJson(res, passCheck.status || 402, passCheck);
           }
           metrics.record("passRedemptionsCount", { isOperatorTest });
@@ -1028,7 +1076,14 @@ export async function createProofMarketServer({
               fetchImpl,
             });
             if (!verification.ok) {
-              metrics.record("x402PaywallHits", { isOperatorTest });
+              metrics.recordX402PaywallHit({
+                route: "hyperliquid-whales",
+                method: req.method,
+                reason: verification.error || "X402_FACILITATOR_ERROR",
+                hadPaymentHeader: true,
+                userAgent: uaHeader,
+                isOperatorTest,
+              });
               return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
             }
             const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
@@ -1082,7 +1137,14 @@ export async function createProofMarketServer({
               fetchImpl,
             });
             if (!verification.ok) {
-              metrics.record("x402PaywallHits", { isOperatorTest });
+              metrics.recordX402PaywallHit({
+                route: "hyperliquid-whales",
+                method: req.method,
+                reason: verification.error || "TX_VERIFICATION_FAILED",
+                hadPaymentHeader: true,
+                userAgent: uaHeader,
+                isOperatorTest,
+              });
               return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
             }
             const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
@@ -1608,7 +1670,15 @@ export async function createProofMarketServer({
         });
         const status = result.status || (result.ok ? 200 : 400);
         if (status === 402) {
-          metrics.record("x402PaywallHits", { isOperatorTest });
+          const hadHdr = Boolean(rawXPayment || paymentTxHash || accessPassKey);
+          metrics.recordX402PaywallHit({
+            route: "x402-fulfill",
+            method: req.method,
+            reason: result.error || (rawXPayment ? "UNPARSED_X_PAYMENT_HEADER" : "NO_PAYMENT_HEADER"),
+            hadPaymentHeader: hadHdr,
+            userAgent: String(req.headers["user-agent"] || ""),
+            isOperatorTest,
+          });
         }
         const extraHeaders = {};
         if (status === 402 && Array.isArray(result.accepts)) {
@@ -1847,7 +1917,15 @@ export async function createProofMarketServer({
                 isOperatorTest,
               });
               if (fulfilled.status === 402) {
-                metrics.record("x402PaywallHitsMcp", { isOperatorTest });
+                metrics.recordX402PaywallHit({
+                  route: "mcp-buy",
+                  method: "POST",
+                  reason: fulfilled.error || "MCP_PAYMENT_FAILED",
+                  hadPaymentHeader: true,
+                  userAgent: String(req.headers["user-agent"] || ""),
+                  isOperatorTest,
+                  isMcp: true,
+                });
               }
               return sendJson(res, 200, {
                 jsonrpc: "2.0",
@@ -1860,7 +1938,15 @@ export async function createProofMarketServer({
               });
             }
           } else {
-            metrics.record("x402PaywallHitsMcp", { isOperatorTest });
+            metrics.recordX402PaywallHit({
+              route: "mcp-buy",
+              method: "POST",
+              reason: "NO_PAYMENT_HEADER",
+              hadPaymentHeader: false,
+              userAgent: String(req.headers["user-agent"] || ""),
+              isOperatorTest,
+              isMcp: true,
+            });
           }
         }
         const resp = engine.handleStoreMcpJsonRpc(handle, rpc, { baseUrl });

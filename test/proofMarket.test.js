@@ -1225,3 +1225,57 @@ test("Prepaid pm_pass_* header aliases: X-API-Key and Authorization Bearer pm_pa
   assert.equal(j2.accessPassStatus.chargedMicroUsdc, 5000);
   assert.equal(j2.accessPassStatus.remainingMicroUsdc, 10000);
 });
+
+test("402 Paywall X-Ray breakdown: tracks route, reason (including UNPARSED_X_PAYMENT_HEADER), attempt type & UA bucket without inflating totalExternalActions", async (t) => {
+  const wallet = "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4";
+  const { server, engine } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+    ephemeralMemoryOnly: true,
+  });
+  if (!engine.stores.get("quantgap")) {
+    engine.stores.set("quantgap", {
+      handle: "quantgap",
+      displayName: "QuantGap",
+      payoutWalletUsdc: wallet,
+      products: [],
+    });
+  }
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // 1. Quote probe from Coinbase Bazaar crawler
+  const p1 = await fetch(`${base}/api/quantgap/micro/crypto-funding`, {
+    headers: { "User-Agent": "Coinbase-CDP-Bazaar-Crawler/1.0" },
+  });
+  assert.equal(p1.status, 402);
+
+  // 2. Unparsed X-PAYMENT header attempt on hyperliquid-whales
+  const p2 = await fetch(`${base}/api/quantgap/micro/hyperliquid-whales`, {
+    headers: { "User-Agent": "python-httpx/0.28.1", "X-PAYMENT": "not-valid-base64-v2" },
+  });
+  assert.equal(p2.status, 402);
+
+  // 3. Operator test hit must NOT pollute breakdown
+  const p3 = await fetch(`${base}/api/quantgap/micro/crypto-funding`, {
+    headers: { "User-Agent": "curl/8.5", "x-proofmarket-test": "1" },
+  });
+  assert.equal(p3.status, 402);
+
+  const metricsResp = await fetch(`${base}/api/metrics`);
+  assert.equal(metricsResp.status, 200);
+  const m = await metricsResp.json();
+  assert.equal(m.conversionFunnel.x402PaywallHitsRest, 2);
+  assert.equal(m.totalExternalActions, 2, "paywall402:* breakdown subkeys must NOT double-count totalExternalActions");
+  assert.equal(m.x402PaywallBreakdown.byRoute["crypto-funding"], 1);
+  assert.equal(m.x402PaywallBreakdown.byRoute["hyperliquid-whales"], 1);
+  assert.equal(m.x402PaywallBreakdown.byReason.NO_PAYMENT_HEADER, 1);
+  assert.equal(m.x402PaywallBreakdown.byReason.UNPARSED_X_PAYMENT_HEADER, 1);
+  assert.equal(m.x402PaywallBreakdown.byAttemptType.quote_probe_only, 1);
+  assert.equal(m.x402PaywallBreakdown.byAttemptType.with_payment_header, 1);
+  assert.equal(m.x402PaywallBreakdown.byUserAgent["coinbase-bazaar"], 1);
+  assert.equal(m.x402PaywallBreakdown.byUserAgent["python-httpx"], 1);
+  assert.equal(m.x402PaywallBreakdown.recentAttempts.length, 2);
+});
