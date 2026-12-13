@@ -61,6 +61,7 @@ import {
   X402FulfillmentLedger,
   buildStandardX402Challenge,
   buildUnlockedProductDeliverable,
+  buildX402V2PaymentRequiredHeader,
   computeHyperliquidSmartFlowOi,
   computeMultiVenueCryptoGaps,
   computePermissionlessOnChainPerpGaps,
@@ -88,7 +89,7 @@ function sendJson(res, status, data, extraHeaders = {}) {
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "Content-Type, x-store-owner-key, x-proofmarket-test, x-payment, payment-signature, x-payment-tx-hash, x-access-pass-key, x-api-key, authorization",
-    "Access-Control-Expose-Headers": "X-PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, X-ProofMarket-Crypto",
+    "Access-Control-Expose-Headers": "X-PAYMENT-REQUIRED, PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-ProofMarket-Crypto",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     ...extraHeaders,
   });
@@ -266,6 +267,7 @@ export async function createProofMarketServer({
           status: 200,
           settlementMode: `X402_FACILITATOR_${verification.grantedTier}`,
           xPaymentResponseHeader: verification.xPaymentResponseHeader,
+          paymentResponseV2Header: verification.paymentResponseV2Header,
           paymentReceipt: {
             txHash: verification.txHash,
             blockNumber: verification.blockNumber,
@@ -764,7 +766,13 @@ export async function createProofMarketServer({
             isOperatorTest,
           });
           const hdr = Buffer.from(JSON.stringify({ x402Version: 1, accepts: challenge.accepts }), "utf8").toString("base64");
-          return sendJson(res, 402, { ok: false, status: 402, ...challenge }, { "X-PAYMENT-REQUIRED": hdr });
+          const hdrV2 = buildX402V2PaymentRequiredHeader(challenge);
+          return sendJson(
+            res,
+            402,
+            { ok: false, status: 402, ...challenge },
+            { "X-PAYMENT-REQUIRED": hdr, "PAYMENT-REQUIRED": hdrV2 }
+          );
         }
 
         let settlementMode = "";
@@ -772,6 +780,7 @@ export async function createProofMarketServer({
         let accessPassStatus = null;
         let issuedAccessPass = null;
         let xPaymentResponseHeader = "";
+        let paymentResponseV2Header = "";
 
         if (cleanPass) {
           const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: MICRO_COST_UNITS });
@@ -839,6 +848,7 @@ export async function createProofMarketServer({
             metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
             settlementMode = `X402_FACILITATOR_${verification.grantedTier}_MICRO`;
             xPaymentResponseHeader = verification.xPaymentResponseHeader || "";
+            paymentResponseV2Header = verification.paymentResponseV2Header || "";
             paymentReceipt = {
               txHash: verification.txHash,
               payerAddress: verification.payerAddress,
@@ -943,7 +953,12 @@ export async function createProofMarketServer({
           .update(JSON.stringify(microDeliverable), "utf8")
           .digest("hex");
 
-        const extraHeaders = xPaymentResponseHeader ? { "X-PAYMENT-RESPONSE": xPaymentResponseHeader } : {};
+        const extraHeaders = xPaymentResponseHeader
+          ? {
+              "X-PAYMENT-RESPONSE": xPaymentResponseHeader,
+              ...(paymentResponseV2Header ? { "PAYMENT-RESPONSE": paymentResponseV2Header } : {}),
+            }
+          : {};
         return sendJson(
           res,
           200,
@@ -1026,7 +1041,13 @@ export async function createProofMarketServer({
             isOperatorTest,
           });
           const hdr = Buffer.from(JSON.stringify({ x402Version: 1, accepts: challenge.accepts }), "utf8").toString("base64");
-          return sendJson(res, 402, { ok: false, status: 402, ...challenge }, { "X-PAYMENT-REQUIRED": hdr });
+          const hdrV2 = buildX402V2PaymentRequiredHeader(challenge);
+          return sendJson(
+            res,
+            402,
+            { ok: false, status: 402, ...challenge },
+            { "X-PAYMENT-REQUIRED": hdr, "PAYMENT-REQUIRED": hdrV2 }
+          );
         }
 
         let settlementMode = "";
@@ -1034,6 +1055,7 @@ export async function createProofMarketServer({
         let accessPassStatus = null;
         let issuedAccessPass = null;
         let xPaymentResponseHeader = "";
+        let paymentResponseV2Header = "";
 
         if (cleanPass) {
           const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: MICRO_COST_UNITS });
@@ -1101,6 +1123,7 @@ export async function createProofMarketServer({
             metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
             settlementMode = `X402_FACILITATOR_${verification.grantedTier}_MICRO_WHALES`;
             xPaymentResponseHeader = verification.xPaymentResponseHeader || "";
+            paymentResponseV2Header = verification.paymentResponseV2Header || "";
             paymentReceipt = {
               txHash: verification.txHash,
               payerAddress: verification.payerAddress,
@@ -1189,7 +1212,12 @@ export async function createProofMarketServer({
           .update(JSON.stringify(whaleSnapshot), "utf8")
           .digest("hex");
 
-        const extraHeaders = xPaymentResponseHeader ? { "X-PAYMENT-RESPONSE": xPaymentResponseHeader } : {};
+        const extraHeaders = xPaymentResponseHeader
+          ? {
+              "X-PAYMENT-RESPONSE": xPaymentResponseHeader,
+              ...(paymentResponseV2Header ? { "PAYMENT-RESPONSE": paymentResponseV2Header } : {}),
+            }
+          : {};
         return sendJson(
           res,
           200,
@@ -1686,11 +1714,15 @@ export async function createProofMarketServer({
             JSON.stringify({ x402Version: result.x402Version || 1, accepts: result.accepts }),
             "utf8"
           ).toString("base64");
+          extraHeaders["PAYMENT-REQUIRED"] = buildX402V2PaymentRequiredHeader(result);
         }
         if (result.xPaymentResponseHeader) {
           extraHeaders["X-PAYMENT-RESPONSE"] = result.xPaymentResponseHeader;
         }
-        const { xPaymentResponseHeader: _omitHdr, ...publicResult } = result;
+        if (result.paymentResponseV2Header) {
+          extraHeaders["PAYMENT-RESPONSE"] = result.paymentResponseV2Header;
+        }
+        const { xPaymentResponseHeader: _omitHdr, paymentResponseV2Header: _omitHdrV2, ...publicResult } = result;
         return sendJson(res, status, publicResult, extraHeaders);
       }
 

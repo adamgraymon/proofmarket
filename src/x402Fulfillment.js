@@ -324,7 +324,43 @@ export function buildStandardX402Challenge({
 }
 
 /**
- * Parses an x402 v1 standard EIP-3009 `exact` payment header (`X-PAYMENT` / `PAYMENT-SIGNATURE`).
+ * Builds the official x402 v2 `PAYMENT-REQUIRED` base64 header alongside v1 `X-PAYMENT-REQUIRED`,
+ * enabling modern `@x402/fetch` v2, `x402-python` v2, and Coinbase AgentKit v2 bots to pay automatically.
+ */
+export function buildX402V2PaymentRequiredHeader(challenge) {
+  const accepts = Array.isArray(challenge?.accepts) ? challenge.accepts : [];
+  const primary = accepts[0] || {};
+  const bazaar = challenge?.extensions?.bazaar || primary?.extra?.bazaar;
+  const v2Payload = {
+    x402Version: 2,
+    error: challenge?.error || "Payment Required",
+    resource: {
+      url: String(primary.resource || "https://proofmarket-z9dq.onrender.com/api/x402/fulfill"),
+      description: String(primary.description || "QuantGap deterministic telemetry").slice(0, 280),
+      mimeType: String(primary.mimeType || "application/json"),
+    },
+    accepts: accepts.map((opt) => ({
+      scheme: String(opt.scheme || "exact"),
+      network: "eip155:8453",
+      amount: String(opt.maxAmountRequired || opt.amount || "5000"),
+      asset: String(opt.asset || BASE_MAINNET_USDC_CHECKSUM),
+      payTo: String(opt.payTo || ""),
+      maxTimeoutSeconds: Number(opt.maxTimeoutSeconds || 120),
+      extra: {
+        name: String(opt.extra?.name || "USD Coin"),
+        version: String(opt.extra?.version || "2"),
+      },
+    })),
+    ...(bazaar?.info && bazaar?.schema
+      ? { extensions: { bazaar: { info: bazaar.info, schema: bazaar.schema } } }
+      : {}),
+  };
+  return Buffer.from(JSON.stringify(v2Payload), "utf8").toString("base64");
+}
+
+/**
+ * Parses an x402 v1 or v2 standard EIP-3009 `exact` payment header (`X-PAYMENT` / `PAYMENT-SIGNATURE`),
+ * including long ERC-6492 / ERC-1271 Coinbase Smart Wallet signatures up to 4096 hex chars.
  * Returns null if the header is a plain txHash or does not carry an EIP-3009 authorization payload.
  */
 export function parseX402Eip3009PaymentHeader(rawHeader) {
@@ -336,7 +372,7 @@ export function parseX402Eip3009PaymentHeader(rawHeader) {
       if (!obj || typeof obj !== "object") return null;
       const auth = obj?.payload?.authorization;
       const sig = obj?.payload?.signature;
-      if (!auth || typeof auth !== "object" || typeof sig !== "string" || !/^0x[0-9a-fA-F]{128,260}$/.test(sig)) {
+      if (!auth || typeof auth !== "object" || typeof sig !== "string" || !/^0x[0-9a-fA-F]{128,4096}$/.test(sig)) {
         return null;
       }
       if (!/^0x[0-9a-fA-F]{40}$/.test(String(auth.from || "")) || !/^0x[0-9a-fA-F]{40}$/.test(String(auth.to || ""))) {
@@ -613,6 +649,12 @@ export async function verifyAndSettleWithX402Facilitator({
     network: "base",
     payer: auth.from.toLowerCase(),
   };
+  const paymentResponseV2Obj = {
+    success: true,
+    transaction: settledTx,
+    network: "eip155:8453",
+    payer: auth.from.toLowerCase(),
+  };
 
   return {
     ok: true,
@@ -626,6 +668,7 @@ export async function verifyAndSettleWithX402Facilitator({
     paidMicroUnits: Number(authUnits),
     grantedTier,
     xPaymentResponseHeader: Buffer.from(JSON.stringify(paymentResponseObj), "utf8").toString("base64"),
+    paymentResponseV2Header: Buffer.from(JSON.stringify(paymentResponseV2Obj), "utf8").toString("base64"),
   };
 }
 

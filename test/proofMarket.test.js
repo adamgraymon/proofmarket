@@ -1279,3 +1279,82 @@ test("402 Paywall X-Ray breakdown: tracks route, reason (including UNPARSED_X_PA
   assert.equal(m.x402PaywallBreakdown.byUserAgent["python-httpx"], 1);
   assert.equal(m.x402PaywallBreakdown.recentAttempts.length, 2);
 });
+
+test("Dual x402 v1+v2 headers (PAYMENT-REQUIRED & PAYMENT-RESPONSE) and ERC-6492 Coinbase Smart Wallet long signatures", async (t) => {
+  const wallet = "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4";
+  const settledHash = `0x${"99".repeat(32)}`;
+  const mockFetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith("/verify")) return { ok: true, status: 200, json: async () => ({ isValid: true }) };
+    if (u.endsWith("/settle")) return { ok: true, status: 200, json: async () => ({ success: true, transaction: settledHash }) };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [
+        { universe: [{ name: "BTC" }] },
+        [{ funding: "0.0001", openInterest: "1000", markPx: "90000", oraclePx: "90000", dayNtlVlm: "10000000" }],
+      ],
+    };
+  };
+  const { server, engine } = await createProofMarketServer({
+    port: 0,
+    dataFilePath: null,
+    ephemeralMemoryOnly: true,
+    fetchImpl: mockFetch,
+  });
+  if (!engine.stores.get("quantgap")) {
+    engine.stores.set("quantgap", {
+      handle: "quantgap",
+      displayName: "QuantGap",
+      payoutWalletUsdc: wallet,
+      products: [],
+    });
+  }
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  // 1. 402 response carries BOTH X-PAYMENT-REQUIRED (v1) AND PAYMENT-REQUIRED (v2 with eip155:8453 & amount)
+  const r402 = await fetch(`${base}/api/quantgap/micro/crypto-funding`);
+  assert.equal(r402.status, 402);
+  const v1Hdr = r402.headers.get("x-payment-required");
+  const v2Hdr = r402.headers.get("payment-required");
+  assert.ok(v1Hdr, "Must include v1 X-PAYMENT-REQUIRED");
+  assert.ok(v2Hdr, "Must include v2 PAYMENT-REQUIRED");
+  const v2Obj = JSON.parse(Buffer.from(v2Hdr, "base64").toString("utf8"));
+  assert.equal(v2Obj.x402Version, 2);
+  assert.equal(v2Obj.accepts[0].network, "eip155:8453");
+  assert.equal(v2Obj.accepts[0].amount, "5000");
+  assert.equal(v2Obj.extensions?.bazaar?.info?.input?.method, "GET");
+
+  // 2. ERC-6492 Coinbase Smart Wallet long signature (640 hex chars) via v2 PAYMENT-SIGNATURE header settles 200 OK
+  const erc6492Sig = `0x${"ab".repeat(320)}`;
+  const v2Payment = Buffer.from(
+    JSON.stringify({
+      x402Version: 2,
+      accepted: v2Obj.accepts[0],
+      payload: {
+        signature: erc6492Sig,
+        authorization: {
+          from: "0x59986E581D01a1c4bD106D062A8fe9ac41c2EEe4",
+          to: wallet,
+          value: "5000",
+          validAfter: "0",
+          validBefore: "9999999999",
+          nonce: `0x${"09".repeat(32)}`,
+        },
+      },
+    }),
+    "utf8"
+  ).toString("base64");
+  const r200 = await fetch(`${base}/api/quantgap/micro/crypto-funding`, {
+    headers: { "PAYMENT-SIGNATURE": v2Payment },
+  });
+  assert.equal(r200.status, 200);
+  const respV1 = JSON.parse(Buffer.from(r200.headers.get("x-payment-response"), "base64").toString("utf8"));
+  const respV2 = JSON.parse(Buffer.from(r200.headers.get("payment-response"), "base64").toString("utf8"));
+  assert.equal(respV1.network, "base");
+  assert.equal(respV2.network, "eip155:8453");
+  assert.equal(respV2.transaction, settledHash);
+});
