@@ -49,6 +49,7 @@ import {
   verifyStoreOwnerKey,
 } from "./securityVault.js";
 import { ProofMarketStoreEngine } from "./storeEngine.js";
+import { WhaleContextVault } from "./whaleContextVault.js";
 import {
   ERC8183_ESCROW_CONTRACT_BASE,
   ERC8183_MIN_ORDER_USDC,
@@ -139,6 +140,7 @@ export async function createProofMarketServer({
   const engine = new ProofMarketStoreEngine({ dataFilePath, veritasBaseUrl, fetchImpl, ephemeralMemoryOnly });
   const metrics = new ProofMarketMetricsStore({ fetchImpl });
   const x402Ledger = new X402FulfillmentLedger({ fetchImpl, ephemeralMemoryOnly });
+  const whaleVault = new WhaleContextVault({ fetchImpl, ephemeralMemoryOnly });
   const rateLimiter = new IpRateLimiter();
   await engine.loadFromDisk();
 
@@ -533,6 +535,301 @@ export async function createProofMarketServer({
         return sendJson(res, 200, museum);
       }
 
+      // === WHALE CONTEXT BLACK-BOX VAULT (DEEP WATER / SANDBANK / ILLUSORY SANDBANK) ===
+      // 1. Private Owner Ingest (Receives pre-computed black-box bundle from private engine; ZERO logic in public repo)
+      if (req.method === "POST" && url.pathname === "/api/whale-context/ingest") {
+        if (!enforceRateLimit("whale-context-ingest", 30, 10 * 60_000)) return;
+        const rawStore = engine.stores.get("quantgap");
+        if (!rawStore?.ownerKeyHash) {
+          return sendJson(res, 404, { ok: false, error: "QUANTGAP_STORE_NOT_READY" });
+        }
+        const providedToken = String(req.headers["x-store-owner-key"] || "").trim();
+        if (!providedToken) {
+          return sendJson(res, 401, {
+            ok: false,
+            error: "STORE_OWNER_KEY_REQUIRED",
+            reason: "Provide @quantgap owner key in x-store-owner-key header.",
+          });
+        }
+        const scryptOk = verifyStoreOwnerKey(providedToken, rawStore.ownerKeyHash);
+        const legacyOk = !scryptOk && verifyLegacyTokenDigest(providedToken, rawStore.ownerKeyHash);
+        if (!scryptOk && !legacyOk) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: "INVALID_STORE_OWNER_KEY",
+            reason: "Provided key does not match @quantgap store owner.",
+          });
+        }
+        const body = await readJsonBody(req);
+        const saved = await whaleVault.ingestBundle(body);
+        return sendJson(res, saved.ok ? 200 : saved.status || 400, saved);
+      }
+
+      // 2. Public FREE Commit-Reveal Museum ("Museo de Aciertos" — ZERO live alpha leaked, ZERO formulas revealed)
+      if (req.method === "GET" && url.pathname === "/api/whale-context/museum") {
+        const limit = Number(url.searchParams.get("limit") || 30);
+        const museum = await whaleVault.getPublicMuseum({ limit, baseUrl });
+        return sendJson(res, 200, museum);
+      }
+
+      // 3. Paid Weekly Swing Context & 7-Day Projection ($25.00 USDC initial | $12.50 USDC 50% OFF next 3 renewals)
+      if ((req.method === "GET" || req.method === "POST") && url.pathname === "/api/whale-context/weekly-brief") {
+        if (!enforceRateLimit("whale-context-brief", 60, 5 * 60_000)) return;
+        const body = req.method === "POST" ? await readJsonBody(req) : {};
+        const quantgapStore = engine.getStore("quantgap", baseUrl);
+        if (!quantgapStore) return sendJson(res, 404, { ok: false, error: "STORE_NOT_FOUND" });
+
+        const existingBuyerKey = String(
+          req.headers["x-whale-key"] || url.searchParams.get("key") || body?.whaleKey || ""
+        ).trim();
+        const pricing = await whaleVault.resolveCheckoutPrice(existingBuyerKey);
+
+        const rawXPayment = String(req.headers["x-payment"] || req.headers["payment-signature"] || "").trim();
+        const paymentTxHash =
+          body?.paymentTxHash ||
+          req.headers["x-payment-tx-hash"] ||
+          extractTxHashFromXPaymentHeader(rawXPayment) ||
+          "";
+        const cleanTx = String(paymentTxHash || "").trim();
+        const eip3009 = parseX402Eip3009PaymentHeader(rawXPayment);
+        const uaHeader = String(req.headers["user-agent"] || "");
+
+        const rawChallenge = buildStandardX402Challenge({
+          resourceUrl: `${baseUrl}/api/whale-context/weekly-brief`,
+          productTitle: pricing.discountApplied
+            ? `Whale Context Weekly Swing Brief + 7d Projection (50% OFF Loyalty Renewal #${4 - pricing.discountUsesRemainingBeforePurchase})`
+            : "Whale Context Weekly Swing Brief + 7d Projection + Exclusive Exit Alert Key + Bonus Audited Radar (Includes 3x 50% OFF Renewals)",
+          productId: "quantgap-whale-context-weekly",
+          storeHandle: "quantgap",
+          unitPriceUsdc: pricing.priceUsdc,
+          payTo: quantgapStore.payoutWalletUsdc,
+          httpMethod: req.method,
+          bazaarMeta: {
+            category: "swing_whale_context_and_positioning",
+            tags: ["x402", "base", "usdc", "swing-context", "deep-water", "sandbank", "exit-alert"],
+            outputSchema: {
+              type: "object",
+              properties: {
+                ok: { type: "boolean" },
+                priceUsdc: { type: "number" },
+                exclusiveBuyerKey: { type: "object" },
+                weeklyBrief: { type: "object" },
+                exitAlertSnapshot: { type: "object" },
+              },
+            },
+          },
+        });
+        const singleAccept = rawChallenge.accepts[0];
+        if (singleAccept?.extra) {
+          singleAccept.extra.tier = pricing.tier;
+          singleAccept.extra.loyaltyDiscountApplied = pricing.discountApplied;
+          singleAccept.extra.loyalty50PctOffNext3RenewalsUsdc = 12.5;
+        }
+        const challenge = {
+          ...rawChallenge,
+          accepts: [singleAccept],
+          pricingSummary: {
+            dueNowUsdc: pricing.priceUsdc,
+            tier: pricing.tier,
+            loyaltyDiscountApplied: pricing.discountApplied,
+            discountUsesRemainingBeforePurchase: pricing.discountUsesRemainingBeforePurchase,
+            standardWeeklyPriceUsdc: 25.0,
+            loyaltyRenewalPriceUsdc: 12.5,
+            loyaltyRenewalsGrantedOnFirstPurchase: 3,
+            fullMonth4WeeksTotalUsdc: 62.5,
+          },
+        };
+
+        if (!cleanTx && !eip3009) {
+          metrics.recordX402PaywallHit({
+            route: "whale-context-weekly-brief",
+            method: req.method,
+            reason: rawXPayment ? "UNPARSED_X_PAYMENT_HEADER" : "NO_PAYMENT_HEADER",
+            hadPaymentHeader: Boolean(rawXPayment),
+            userAgent: uaHeader,
+            isOperatorTest,
+          });
+          const hdr = Buffer.from(JSON.stringify({ x402Version: 1, accepts: challenge.accepts }), "utf8").toString("base64");
+          const hdrV2 = buildX402V2PaymentRequiredHeader(challenge);
+          return sendJson(
+            res,
+            402,
+            { ok: false, status: 402, ...challenge },
+            { "X-PAYMENT-REQUIRED": hdr, "PAYMENT-REQUIRED": hdrV2 }
+          );
+        }
+
+        let settlementMode = "";
+        let paymentReceipt = null;
+        let xPaymentResponseHeader = "";
+        let paymentResponseV2Header = "";
+
+        if (eip3009) {
+          const lockKey = `eip3009:${eip3009.payload.authorization.from.toLowerCase()}:${eip3009.payload.authorization.nonce}`;
+          if (!x402Ledger.tryAcquireTxLock(lockKey)) {
+            return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "EIP-3009 nonce already in flight." });
+          }
+          try {
+            const verification = await verifyAndSettleWithX402Facilitator({
+              rawPaymentHeader: rawXPayment,
+              parsedPayment: eip3009,
+              expectedRecipient: quantgapStore.payoutWalletUsdc,
+              unitPriceUsdc: pricing.priceUsdc,
+              paymentRequirements: challenge.accepts[0],
+              fetchImpl,
+            });
+            if (!verification.ok) {
+              return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
+            }
+            const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+              storeHandle: "quantgap",
+              productId: "quantgap-whale-context-weekly",
+              paidUsdc: verification.paidUsdc,
+              grantedTier: pricing.tier,
+              payerAddress: verification.payerAddress,
+              settledViaFacilitator: true,
+            });
+            if (!atomicClaim.ok) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            metrics.record("paidOrdersCount", { isOperatorTest });
+            metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+            settlementMode = `X402_FACILITATOR_${pricing.tier}`;
+            xPaymentResponseHeader = verification.xPaymentResponseHeader || "";
+            paymentResponseV2Header = verification.paymentResponseV2Header || "";
+            paymentReceipt = {
+              txHash: verification.txHash,
+              payerAddress: verification.payerAddress,
+              recipientAddress: verification.recipientAddress,
+              paidUsdc: verification.paidUsdc,
+              chainId: 8453,
+              settledViaFacilitator: true,
+            };
+          } finally {
+            x402Ledger.releaseTxLock(lockKey);
+          }
+        } else {
+          if (!x402Ledger.tryAcquireTxLock(cleanTx)) {
+            return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already in flight or consumed." });
+          }
+          try {
+            if (await x402Ledger.isTxConsumed(cleanTx)) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            const verification = await verifyBaseMainnetUsdcPayment({
+              txHash: cleanTx,
+              expectedRecipient: quantgapStore.payoutWalletUsdc,
+              unitPriceUsdc: pricing.priceUsdc,
+              fetchImpl,
+            });
+            if (!verification.ok) {
+              return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
+            }
+            const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+              storeHandle: "quantgap",
+              productId: "quantgap-whale-context-weekly",
+              paidUsdc: verification.paidUsdc,
+              grantedTier: pricing.tier,
+              payerAddress: verification.payerAddress,
+            });
+            if (!atomicClaim.ok) {
+              return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "Transaction already redeemed." });
+            }
+            metrics.record("paidOrdersCount", { isOperatorTest });
+            metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+            settlementMode = `X402_BASE_MAINNET_${pricing.tier}`;
+            paymentReceipt = {
+              txHash: verification.txHash,
+              blockNumber: verification.blockNumber,
+              payerAddress: verification.payerAddress,
+              recipientAddress: verification.recipientAddress,
+              paidUsdc: verification.paidUsdc,
+              chainId: 8453,
+            };
+          } finally {
+            x402Ledger.releaseTxLock(cleanTx);
+          }
+        }
+
+        const deliverable = await whaleVault.getPaidWeeklyBriefDeliverable();
+        const keyRec = await whaleVault.issueOrRenewBuyerKey({
+          existingBuyerKey: pricing.existingBuyerKey || "",
+          payerAddress: paymentReceipt?.payerAddress || "",
+          txHash: paymentReceipt?.txHash || "",
+          paidUsdc: paymentReceipt?.paidUsdc || pricing.priceUsdc,
+        });
+
+        const extraHeaders = {};
+        if (xPaymentResponseHeader) extraHeaders["X-PAYMENT-RESPONSE"] = xPaymentResponseHeader;
+        if (paymentResponseV2Header) extraHeaders["PAYMENT-RESPONSE"] = paymentResponseV2Header;
+
+        return sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            priceUsdc: pricing.priceUsdc,
+            settlementMode,
+            paymentReceipt,
+            exclusiveBuyerKey: {
+              whaleKey: keyRec.buyerKey,
+              headerName: "X-Whale-Key",
+              validUntilUtc: keyRec.alertAccessExpiresAtUtc,
+              purchasesCount: keyRec.purchasesCount,
+              loyalty50PctOffRemaining: keyRec.discountUsesRemaining,
+              nextWeeklyRenewalUsdc: keyRec.discountUsesRemaining > 0 ? 12.5 : 25.0,
+              unlockedBuyerEndpoints: {
+                exitAlertPolling: `${baseUrl}/api/whale-context/exit-alert`,
+                exitAlertWebhookSubscribe: `${baseUrl}/api/whale-context/alerts/webhook`,
+                bonusFastPositioningRadar: `${baseUrl}/api/whale-context/radar`,
+              },
+            },
+            ...(deliverable.ok
+              ? {
+                  callId: deliverable.callId,
+                  commitSha256: deliverable.commitSha256,
+                  generatedAtUtc: deliverable.generatedAtUtc,
+                  weeklyBrief: deliverable.weeklyBrief,
+                  exitAlertSnapshot: deliverable.exitAlertSnapshot,
+                  bonusRadarAuditedCount: deliverable.bonusRadarPreviewCount,
+                  disclaimer: deliverable.disclaimer,
+                }
+              : {
+                  vaultNotice: "Payment verified and buyer key issued; latest weekly snapshot is syncing.",
+                }),
+          },
+          extraHeaders
+        );
+      }
+
+      // 4. Exclusive Buyer-Only Exit / Closure Detection Alert (Polling + Webhook)
+      if (req.method === "GET" && url.pathname === "/api/whale-context/exit-alert") {
+        if (!enforceRateLimit("whale-context-exit-alert", 120, 5 * 60_000)) return;
+        const buyerKey = String(req.headers["x-whale-key"] || url.searchParams.get("key") || "").trim();
+        const result = await whaleVault.getExitAlertForBuyer(buyerKey);
+        return sendJson(res, result.ok ? 200 : result.status || 403, result);
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/whale-context/alerts/webhook") {
+        if (!enforceRateLimit("whale-context-webhook", 30, 5 * 60_000)) return;
+        const body = await readJsonBody(req);
+        const buyerKey = String(req.headers["x-whale-key"] || body?.whaleKey || "").trim();
+        const result = await whaleVault.subscribeBuyerWebhook(buyerKey, body?.webhookUrl || "");
+        return sendJson(res, result.ok ? 200 : result.status || 400, result);
+      }
+
+      // 5. Bonus Gift for Active Buyers: Fast Positioning Search Radar across Audited Whales
+      if (req.method === "GET" && url.pathname === "/api/whale-context/radar") {
+        if (!enforceRateLimit("whale-context-radar", 120, 5 * 60_000)) return;
+        const buyerKey = String(req.headers["x-whale-key"] || url.searchParams.get("key") || "").trim();
+        const result = await whaleVault.searchBonusRadarForBuyer(buyerKey, {
+          query: url.searchParams.get("q") || "",
+          contextClass: url.searchParams.get("contextClass") || url.searchParams.get("class") || "",
+          side: url.searchParams.get("side") || "",
+        });
+        return sendJson(res, result.ok ? 200 : result.status || 403, result);
+      }
+
       if (req.method === "GET" && (url.pathname === "/.well-known/agent.json" || url.pathname === "/.well-known/agent-card.json")) {
         return sendJson(res, 200, {
           protocolVersion: "0.3.0",
@@ -553,6 +850,8 @@ export async function createProofMarketServer({
             quantgapFreePulse: `${baseUrl}/api/quantgap/pulse`,
             quantgapBlindGapRadar: `${baseUrl}/api/quantgap/gap-radar`,
             quantgapHallOfProof: `${baseUrl}/api/quantgap/hall-of-proof`,
+            whaleContextMuseum: `${baseUrl}/api/whale-context/museum`,
+            whaleContextWeeklyBrief: `${baseUrl}/api/whale-context/weekly-brief`,
             x402UsdcFulfillApi: `${baseUrl}/api/x402/fulfill`,
             erc8183EscrowPrepareApi: `${baseUrl}/api/escrow/prepare`,
             erc8183EscrowVerifyApi: `${baseUrl}/api/escrow/verify`,

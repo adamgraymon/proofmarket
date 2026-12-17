@@ -1,0 +1,245 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  WhaleContextVault,
+  WHALE_CONTEXT_STANDARD_PRICE_USDC,
+  WHALE_CONTEXT_LOYALTY_PRICE_USDC,
+  isSafeWebhookUrl,
+} from "../src/whaleContextVault.js";
+import { createProofMarketServer } from "../src/server.js";
+import { hashStoreOwnerKey } from "../src/securityVault.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function makeSampleBundle({ callId = "wc-2026-12-16", btc = 44850, eth = 1390, exitAlertActive = false } = {}) {
+  return {
+    schemaVersion: "whale-context-blackbox-v1.0",
+    generatedAtUtc: "2026-12-16T22:00:00Z",
+    callId,
+    weekId: "2026-W50",
+    weeklyBrief: {
+      callId,
+      weekId: "2026-W50",
+      asOfUtc: "2026-12-16T22:00:00Z",
+      horizon: "SWING_NEXT_7_DAYS",
+      referencePrices: { BTC: btc, ETH: eth },
+      primaryContext: "ILLUSORY_SANDBANK_HOLD",
+      swingProjection7d: "BEARISH_HOLD_WITH_CLIMAX_BOUNCE_CAUTION",
+      waitContextGuidance: "Swing wait context only.",
+      cohortSummary: {
+        deepWaterStatus: exitAlertActive ? "DEEP_WATER_STAGGERED_EXIT_WATCH" : "DEEP_WATER_UNANIMOUS_SHORT",
+        deepWaterShortCount: exitAlertActive ? 3 : 6,
+        deepWaterLongCount: exitAlertActive ? 2 : 0,
+        deepWaterFlatCount: 0,
+        strandedWhalesCount: 3,
+        divergenceActive: true,
+      },
+    },
+    exitAlertState: {
+      checkedAtUtc: "2026-12-16T22:00:00Z",
+      exitAlertActive,
+      exitStatus: exitAlertActive ? "EXIT_SHIFT_DETECTED" : "STEADY_HOLD_NO_EXIT",
+      deepWaterStatus: exitAlertActive ? "DEEP_WATER_STAGGERED_EXIT_WATCH" : "DEEP_WATER_UNANIMOUS_SHORT",
+      summary: exitAlertActive ? "EXIT DETECTED" : "STEADY HOLD",
+    },
+    auditedRadar: {
+      updatedAtUtc: "2026-12-16T22:00:00Z",
+      auditedWhalesCount: 2,
+      whales: [
+        {
+          whaleId: "DW-01",
+          walletHint: "0xaaaa...1111",
+          aliveToday: true,
+          contextClass: "DEEP_WATER_WHALE",
+          waterDepthBand: "DEEP_WATER",
+          primaryAsset: "BTC",
+          primarySide: "SHORT",
+          primaryNotionalBand: "$25M+",
+        },
+        {
+          whaleId: "AU-07",
+          walletHint: "0xbbbb...2222",
+          aliveToday: true,
+          contextClass: "SANDBANK_STRANDED",
+          waterDepthBand: "SHALLOW_SANDBANK",
+          primaryAsset: "ETH",
+          primarySide: "LONG",
+          primaryNotionalBand: "$25M+",
+        },
+      ],
+    },
+  };
+}
+
+test("WhaleContextVault: Commit-Reveal Museum seals active swing and auto-reveals after 10 days with realized outcome", async () => {
+  const vault = new WhaleContextVault({ ephemeralMemoryOnly: true, lockDays: 10 });
+  const t0 = Date.parse("2026-12-01T00:00:00Z");
+
+  const ing = await vault.ingestBundle(makeSampleBundle({ callId: "wc-2026-12-01", btc: 50000 }), { nowMs: t0 });
+  assert.equal(ing.ok, true);
+  assert.equal(ing.museumEntriesCount, 1);
+
+  // Day 2: MUST stay sealed (ZERO live directional leak!)
+  const early = await vault.getPublicMuseum({ nowMs: t0 + 2 * 86400_000 });
+  assert.equal(early.entries[0].status, "SEALED_ACTIVE_SWING");
+  assert.equal(early.entries[0].revealedContext, undefined);
+  assert.equal(early.methodologyDisclosure, "BLACK_BOX_PROPRIETARY_CLOSED");
+
+  // Day 11: new ingest evaluates matured call at lower BTC ($45,000 -> BEARISH aligned hit!)
+  const t11 = t0 + 11 * 86400_000;
+  await vault.ingestBundle(makeSampleBundle({ callId: "wc-2026-12-12", btc: 45000 }), { nowMs: t11 });
+  const matured = await vault.getPublicMuseum({ nowMs: t11 });
+  const oldEntry = matured.entries.find((e) => e.callId === "wc-2026-12-01");
+  assert.equal(oldEntry.status, "REVEALED_HISTORICAL_PROOF");
+  assert.equal(oldEntry.revealedContext.primaryContext, "ILLUSORY_SANDBANK_HOLD");
+  assert.equal(oldEntry.realizedOutcome.directionalAlignment, "ALIGNED_HIT");
+  assert.equal(oldEntry.realizedOutcome.btcChangePct, -10);
+  assert.equal(matured.trackRecordSummary.alignedHits, 1);
+  assert.equal(matured.trackRecordSummary.verifiedHitRatePct, 100);
+});
+
+test("WhaleContextVault: $25 initial -> 3x 50% OFF ($12.50) loyalty renewals -> returns to $25 on 5th purchase", async () => {
+  const vault = new WhaleContextVault({ ephemeralMemoryOnly: true });
+  const t0 = Date.parse("2026-12-16T00:00:00Z");
+
+  // Initial checkout without key -> $25.00
+  const q1 = await vault.resolveCheckoutPrice("");
+  assert.equal(q1.priceUsdc, WHALE_CONTEXT_STANDARD_PRICE_USDC);
+  assert.equal(q1.discountApplied, false);
+
+  // Purchase #1 -> issues whk_* with 3x 50% off renewals
+  const k1 = await vault.issueOrRenewBuyerKey({ payerAddress: "0x1111111111111111111111111111111111111111", txHash: "0xtx1", paidUsdc: 25, nowMs: t0 });
+  assert.match(k1.buyerKey, /^whk_[a-f0-9]{40}$/);
+  assert.equal(k1.discountUsesRemaining, 3);
+
+  // Purchases #2, #3, #4 -> $12.50 (50% OFF)
+  for (let expectedLeft = 3; expectedLeft >= 1; expectedLeft--) {
+    const q = await vault.resolveCheckoutPrice(k1.buyerKey);
+    assert.equal(q.priceUsdc, WHALE_CONTEXT_LOYALTY_PRICE_USDC);
+    assert.equal(q.discountApplied, true);
+    assert.equal(q.discountUsesRemainingBeforePurchase, expectedLeft);
+    await vault.issueOrRenewBuyerKey({ existingBuyerKey: k1.buyerKey, txHash: `0xtx_${expectedLeft}`, paidUsdc: 12.5, nowMs: t0 + 1000 });
+  }
+
+  // Purchase #5 -> back to $25.00 standard
+  const q5 = await vault.resolveCheckoutPrice(k1.buyerKey);
+  assert.equal(q5.priceUsdc, WHALE_CONTEXT_STANDARD_PRICE_USDC);
+  assert.equal(q5.discountApplied, false);
+});
+
+test("WhaleContextVault: Buyer-only Exit Alert, SSRF webhook guard, auto-dispatch on flip, and Bonus Radar", async () => {
+  const delivered = [];
+  const fakeFetch = async (url, init) => {
+    delivered.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const vault = new WhaleContextVault({ fetchImpl: fakeFetch, ephemeralMemoryOnly: true });
+  const t0 = Date.parse("2026-12-16T00:00:00Z");
+
+  await vault.ingestBundle(makeSampleBundle({ exitAlertActive: false }), { nowMs: t0 });
+
+  // Unauthenticated access denied
+  const noKey = await vault.getExitAlertForBuyer("");
+  assert.equal(noKey.ok, false);
+  assert.equal(noKey.status, 401);
+
+  const keyRec = await vault.issueOrRenewBuyerKey({ payerAddress: "0xabc", txHash: "0xtx", paidUsdc: 25, nowMs: t0 });
+
+  // SSRF URLs strictly blocked
+  assert.equal(isSafeWebhookUrl("http://example.com/hook"), false);
+  assert.equal(isSafeWebhookUrl("https://localhost/hook"), false);
+  assert.equal(isSafeWebhookUrl("https://169.254.169.254/latest"), false);
+  assert.equal(isSafeWebhookUrl("https://10.0.0.5/hook"), false);
+  assert.equal(isSafeWebhookUrl("https://hooks.example.com/whale-alert"), true);
+
+  const badSub = await vault.subscribeBuyerWebhook(keyRec.buyerKey, "https://127.0.0.1/ssrf", { nowMs: t0 });
+  assert.equal(badSub.ok, false);
+  assert.equal(badSub.status, 400);
+
+  const goodSub = await vault.subscribeBuyerWebhook(keyRec.buyerKey, "https://hooks.example.com/whale-alert", { nowMs: t0 });
+  assert.equal(goodSub.ok, true);
+
+  // Transition exitAlertActive false -> true fires webhook automatically!
+  const ing2 = await vault.ingestBundle(makeSampleBundle({ callId: "wc-2026-12-17", exitAlertActive: true }), { nowMs: t0 + 3600_000 });
+  assert.equal(ing2.webhooksNotified, 1);
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].body.event, "WHALE_CONTEXT_EXIT_DETECTED");
+
+  // Bonus Radar filtered search works cleanly with buyer key
+  const radar = await vault.searchBonusRadarForBuyer(keyRec.buyerKey, { contextClass: "SANDBANK", nowMs: t0 + 3600_000 });
+  assert.equal(radar.ok, true);
+  assert.equal(radar.matchedCount, 1);
+  assert.equal(radar.whales[0].whaleId, "AU-07");
+});
+
+test("HTTP integration & Zero-IP-Leak audit: /api/whale-context routes serve 402 ($25), Museum (200), and lock buyer routes (401)", async () => {
+  // Static Zero-Leak audit of public whaleContextVault.js
+  const src = await fs.readFile(path.resolve(__dirname, "..", "src", "whaleContextVault.js"), "utf8");
+  for (const forbidden of ["sma200", "strain_z", "days_post_halving", "0xecb63caa", "0x7fdafde5", "0x15a4f009", "0x64b766b0"]) {
+    assert.equal(src.toLowerCase().includes(forbidden.toLowerCase()), false, `Public vault must NOT contain ${forbidden}`);
+  }
+
+  const { server, engine } = await createProofMarketServer({ port: 0, ephemeralMemoryOnly: true });
+  const testOwnerKey = "pm_test_owner_key_whale_context_v1";
+  engine.stores.set("quantgap", {
+    handle: "quantgap",
+    payoutWalletUsdc: "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4",
+    ownerKeyHash: hashStoreOwnerKey(testOwnerKey),
+    products: [],
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const actualPort = server.address().port;
+    const base = `http://127.0.0.1:${actualPort}`;
+
+    // 0. Private Ingest enforces 401/403 owner auth and accepts valid owner key (200)
+    const ingNoAuth = await fetch(`${base}/api/whale-context/ingest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(makeSampleBundle()),
+    });
+    assert.equal(ingNoAuth.status, 401);
+    const ingBadAuth = await fetch(`${base}/api/whale-context/ingest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-store-owner-key": "wrong" },
+      body: JSON.stringify(makeSampleBundle()),
+    });
+    assert.equal(ingBadAuth.status, 403);
+    const ingOk = await fetch(`${base}/api/whale-context/ingest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-store-owner-key": testOwnerKey },
+      body: JSON.stringify(makeSampleBundle()),
+    });
+    assert.equal(ingOk.status, 200);
+
+    // 1. Museum is FREE (200) and shows sealed Commit #1 with ZERO live directional leak
+    const mRes = await fetch(`${base}/api/whale-context/museum`);
+    assert.equal(mRes.status, 200);
+    const mJson = await mRes.json();
+    assert.equal(mJson.ok, true);
+    assert.equal(mJson.trackRecordSummary.totalSealedCommits, 1);
+    assert.equal(mJson.entries[0].status, "SEALED_ACTIVE_SWING");
+    assert.equal(mJson.entries[0].revealedContext, undefined);
+    assert.equal(mJson.pricingModelUsdc.initialWeeklyContextAndProjection, 25);
+    assert.equal(mJson.pricingModelUsdc.loyalty50PctOffNext3Renewals, 12.5);
+
+    // 2. Weekly brief returns 402 Payment Required for exact $25.00 USDC (25000000 micro-USDC)
+    const bRes = await fetch(`${base}/api/whale-context/weekly-brief`);
+    assert.equal(bRes.status, 402);
+    const bJson = await bRes.json();
+    assert.equal(bJson.accepts.length, 1);
+    assert.equal(bJson.accepts[0].maxAmountRequired, "25000000");
+    assert.equal(bJson.pricingSummary.fullMonth4WeeksTotalUsdc, 62.5);
+
+    // 3. Buyer-only Exit Alert & Bonus Radar require X-Whale-Key (401 without key)
+    const eRes = await fetch(`${base}/api/whale-context/exit-alert`);
+    assert.equal(eRes.status, 401);
+    const rRes = await fetch(`${base}/api/whale-context/radar`);
+    assert.equal(rRes.status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

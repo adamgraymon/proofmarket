@@ -1,0 +1,617 @@
+/**
+ * ProofMarket — Whale Context Black-Box Vault, Commit-Reveal Museum & Loyalty Key Store (v1.0)
+ *
+ * STRICT ZERO-LEAK ARCHITECTURE:
+ *   - Contains ZERO proprietary model logic, ZERO formulas, ZERO thresholds, and ZERO private cohorts.
+ *   - Receives ONLY pre-computed, owner-authenticated black-box bundles (`POST /api/whale-context/ingest`),
+ *     encrypts them at rest (AES-256-GCM) in Upstash Redis, and enforces Base Mainnet USDC x402 gating:
+ *       * First weekly swing brief + 7d projection : $25.00 USDC (issues exclusive `whk_*` key + 3x 50% OFF loyalty passes)
+ *       * Next 3 weekly renewals (with `whk_*` key): $12.50 USDC (50% OFF -> $62.50 full 4-week month)
+ *       * Exclusive Exit/Closure Alert & Bonus Audited Radar: strictly gated to active `whk_*` buyers.
+ *       * Public Commit-Reveal Museum: SHA-256 committed at T=0, auto-reveals FREE only after 10 days (post-7d swing horizon).
+ */
+
+import crypto from "node:crypto";
+import { activePersistenceBackend, runUpstashCommand } from "./redisStore.js";
+import { decryptVaultPayload, encryptVaultPayload, isEncryptedVaultEnvelope } from "./securityVault.js";
+
+export const WHALE_CONTEXT_STANDARD_PRICE_USDC = 25.0;
+export const WHALE_CONTEXT_LOYALTY_PRICE_USDC = 12.5;
+export const WHALE_CONTEXT_LOYALTY_DISCOUNT_USES = 3;
+export const WHALE_CONTEXT_ACCESS_DAYS = 7;
+export const WHALE_CONTEXT_MUSEUM_LOCK_DAYS = 10; // Reveals only AFTER 7d swing window has fully matured
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const REDIS_STATE_KEY = "proofmarket:whale-context:state:v1";
+const REDIS_MUSEUM_KEY = "proofmarket:whale-context:museum:v1";
+const REDIS_KEYS_PREFIX = "proofmarket:whale-context:key:v1:";
+const REDIS_WEBHOOKS_KEY = "proofmarket:whale-context:webhooks:v1";
+const MAX_MUSEUM_ENTRIES = 120;
+
+export const SWING_CONTEXT_DISCLAIMER =
+  "SWING CONTEXT ONLY (7-DAY+ HORIZON) — NOT intraday, NOT scalping, NOT financial advice. " +
+  "No accuracy rate guarantees future outcomes; even Deep-Water whales routinely endure illusory sandbank " +
+  "drawdowns before a swing move resolves. Use solely as structural swing patience and positioning context.";
+
+export function computeCanonicalSha256(obj) {
+  const sortDeep = (v) => {
+    if (Array.isArray(v)) return v.map(sortDeep);
+    if (v && typeof v === "object") {
+      const out = {};
+      for (const k of Object.keys(v).sort()) out[k] = sortDeep(v[k]);
+      return out;
+    }
+    return v;
+  };
+  return crypto.createHash("sha256").update(JSON.stringify(sortDeep(obj)), "utf8").digest("hex");
+}
+
+export function isSafeWebhookUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || "").trim());
+    if (u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      /^fc00:|^fe80:|^\[fc|^\[fd|^\[fe80:/i.test(host)
+    ) {
+      return false;
+    }
+    return host.includes(".");
+  } catch {
+    return false;
+  }
+}
+
+export class WhaleContextVault {
+  constructor({ fetchImpl = fetch, ephemeralMemoryOnly = false, lockDays = WHALE_CONTEXT_MUSEUM_LOCK_DAYS } = {}) {
+    this.fetchImpl = fetchImpl;
+    this.ephemeralMemoryOnly = ephemeralMemoryOnly;
+    this.lockDays = lockDays;
+    this.memoryState = null;
+    this.memoryMuseum = [];
+    this.memoryKeys = new Map();
+    this.memoryWebhooks = new Map(); // buyerKey -> webhookUrl
+  }
+
+  useRedis() {
+    return !this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis";
+  }
+
+  async _readState() {
+    if (this.memoryState) return this.memoryState;
+    if (!this.useRedis()) return null;
+    const raw = await runUpstashCommand(["GET", REDIS_STATE_KEY], { fetchImpl: this.fetchImpl });
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      const plain = isEncryptedVaultEnvelope(parsed) ? decryptVaultPayload(parsed) : parsed;
+      if (plain && typeof plain === "object") {
+        this.memoryState = plain;
+        return plain;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  async _writeState(stateObj) {
+    this.memoryState = stateObj;
+    if (!this.useRedis()) return;
+    const sealed = encryptVaultPayload(stateObj);
+    await runUpstashCommand(["SET", REDIS_STATE_KEY, JSON.stringify(sealed)], { fetchImpl: this.fetchImpl });
+  }
+
+  async _readMuseum() {
+    if (this.memoryMuseum.length > 0) return this.memoryMuseum;
+    if (!this.useRedis()) return this.memoryMuseum;
+    const raw = await runUpstashCommand(["GET", REDIS_MUSEUM_KEY], { fetchImpl: this.fetchImpl });
+    if (!raw) return this.memoryMuseum;
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        this.memoryMuseum = parsed;
+      }
+    } catch {
+      // ignore corrupted entry
+    }
+    return this.memoryMuseum;
+  }
+
+  async _writeMuseum(entries) {
+    this.memoryMuseum = entries.slice(0, MAX_MUSEUM_ENTRIES);
+    if (!this.useRedis()) return;
+    await runUpstashCommand(["SET", REDIS_MUSEUM_KEY, JSON.stringify(this.memoryMuseum)], { fetchImpl: this.fetchImpl });
+  }
+
+  async _readBuyerKey(key) {
+    const clean = String(key || "").trim();
+    if (!/^whk_[a-f0-9]{24,64}$/i.test(clean)) return null;
+    if (this.memoryKeys.has(clean)) return this.memoryKeys.get(clean);
+    if (!this.useRedis()) return null;
+    const raw = await runUpstashCommand(["GET", `${REDIS_KEYS_PREFIX}${clean}`], { fetchImpl: this.fetchImpl });
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      this.memoryKeys.set(clean, parsed);
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  async _writeBuyerKey(record) {
+    this.memoryKeys.set(record.buyerKey, record);
+    if (!this.useRedis()) return;
+    await runUpstashCommand(
+      ["SET", `${REDIS_KEYS_PREFIX}${record.buyerKey}`, JSON.stringify(record)],
+      { fetchImpl: this.fetchImpl }
+    );
+  }
+
+  async _readWebhooks() {
+    if (this.memoryWebhooks.size > 0 || !this.useRedis()) return this.memoryWebhooks;
+    const raw = await runUpstashCommand(["GET", REDIS_WEBHOOKS_KEY], { fetchImpl: this.fetchImpl });
+    if (!raw) return this.memoryWebhooks;
+    try {
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === "object") {
+        for (const [k, v] of Object.entries(obj)) this.memoryWebhooks.set(k, v);
+      }
+    } catch {
+      // ignore
+    }
+    return this.memoryWebhooks;
+  }
+
+  async _writeWebhooks() {
+    if (!this.useRedis()) return;
+    const obj = Object.fromEntries(this.memoryWebhooks.entries());
+    await runUpstashCommand(["SET", REDIS_WEBHOOKS_KEY, JSON.stringify(obj)], { fetchImpl: this.fetchImpl });
+  }
+
+  /**
+   * Owner-authenticated ingest of pre-computed black-box bundle from QuantGap_Private.
+   */
+  async ingestBundle(bundle, { nowMs = Date.now() } = {}) {
+    if (!bundle || typeof bundle !== "object" || !bundle.weeklyBrief || !bundle.exitAlertState || !bundle.auditedRadar) {
+      return { ok: false, status: 400, error: "INVALID_BLACKBOX_BUNDLE" };
+    }
+
+    const prevState = await this._readState();
+    const prevExitActive = Boolean(prevState?.exitAlertState?.exitAlertActive);
+    const nextExitActive = Boolean(bundle.exitAlertState.exitAlertActive);
+
+    const storedState = {
+      schemaVersion: String(bundle.schemaVersion || "whale-context-blackbox-v1.0"),
+      generatedAtUtc: String(bundle.generatedAtUtc || new Date(nowMs).toISOString()),
+      ingestedAtUtc: new Date(nowMs).toISOString(),
+      callId: String(bundle.callId || `wc-${new Date(nowMs).toISOString().slice(0, 10)}`),
+      weekId: String(bundle.weekId || ""),
+      commitSha256: String(bundle.commitSha256 || ""),
+      disclaimer: String(bundle.disclaimer || SWING_CONTEXT_DISCLAIMER),
+      weeklyBrief: bundle.weeklyBrief,
+      exitAlertState: bundle.exitAlertState,
+      auditedRadar: bundle.auditedRadar,
+    };
+
+    await this._writeState(storedState);
+
+    // Record at most 1 sealed Commit-Reveal Museum entry per callId (UTC day)
+    const museum = await this._readMuseum();
+    const commitPayload = bundle.museumCommitPayload || {
+      callId: storedState.callId,
+      weekId: storedState.weekId,
+      committedAtUtc: storedState.generatedAtUtc,
+      referenceAssets: bundle.weeklyBrief.referencePrices || {},
+      horizon: "SWING_7D",
+      primaryContext: bundle.weeklyBrief.primaryContext,
+      swingBias: bundle.weeklyBrief.swingProjection7d,
+      deepWaterConsensus: bundle.weeklyBrief.cohortSummary?.deepWaterStatus || "UNKNOWN",
+    };
+    const commitSha256 = bundle.commitSha256 || computeCanonicalSha256(commitPayload);
+
+    // Also update matured outcomes for older museum entries (>= 7 days old) using current reference prices
+    const curBtc = Number(bundle.weeklyBrief?.referencePrices?.BTC || 0);
+    const curEth = Number(bundle.weeklyBrief?.referencePrices?.ETH || 0);
+    let museumChanged = false;
+    for (const entry of museum) {
+      if (!entry.realizedOutcome && curBtc > 0 && nowMs - entry.committedAtMs >= 7 * DAY_MS) {
+        try {
+          const revealed = isEncryptedVaultEnvelope(entry.sealedPayload)
+            ? decryptVaultPayload(entry.sealedPayload)
+            : entry.sealedPayload;
+          const refBtc = Number(revealed?.referenceAssets?.BTC || 0);
+          const refEth = Number(revealed?.referenceAssets?.ETH || 0);
+          if (refBtc > 0) {
+            const btcChgPct = Math.round(((curBtc / refBtc) - 1) * 10000) / 100;
+            const ethChgPct = refEth > 0 && curEth > 0 ? Math.round(((curEth / refEth) - 1) * 10000) / 100 : null;
+            const bias = String(revealed?.swingBias || "");
+            let outcomeHit = null;
+            if (bias.includes("BEARISH")) outcomeHit = btcChgPct < 0;
+            else if (bias.includes("BULLISH")) outcomeHit = btcChgPct > 0;
+            entry.realizedOutcome = {
+              evaluatedAtUtc: new Date(nowMs).toISOString(),
+              btcRefPrice: refBtc,
+              btcEvalPrice: curBtc,
+              btcChangePct: btcChgPct,
+              ethChangePct: ethChgPct,
+              directionalAlignment: outcomeHit === null ? "WAIT_OR_NEUTRAL_CONTEXT" : outcomeHit ? "ALIGNED_HIT" : "DIVERGED_MISS",
+            };
+            museumChanged = true;
+          }
+        } catch {
+          // ignore decrypt error
+        }
+      }
+    }
+
+    const exists = museum.some((e) => e.callId === storedState.callId);
+    if (!exists) {
+      const sealedPayload = encryptVaultPayload(commitPayload);
+      museum.unshift({
+        callId: storedState.callId,
+        weekId: storedState.weekId,
+        committedAtMs: nowMs,
+        committedAtUtc: new Date(nowMs).toISOString(),
+        revealAtMs: nowMs + this.lockDays * DAY_MS,
+        revealAtUtc: new Date(nowMs + this.lockDays * DAY_MS).toISOString(),
+        commitSha256,
+        horizon: "SWING_7D",
+        sealedPayload,
+        realizedOutcome: null,
+      });
+      museumChanged = true;
+    }
+
+    if (museumChanged) {
+      await this._writeMuseum(museum);
+    }
+
+    // Dispatch buyer exit webhooks ONLY on false -> true transition
+    let webhooksNotified = 0;
+    if (!prevExitActive && nextExitActive) {
+      webhooksNotified = await this._dispatchExitWebhooks(storedState.exitAlertState, nowMs);
+    }
+
+    return {
+      ok: true,
+      callId: storedState.callId,
+      commitSha256,
+      museumEntriesCount: museum.length,
+      exitAlertActive: nextExitActive,
+      webhooksNotified,
+      backend: this.useRedis() ? "upstash-redis" : "memory",
+    };
+  }
+
+  async _dispatchExitWebhooks(exitAlertState, nowMs) {
+    const hooks = await this._readWebhooks();
+    let sent = 0;
+    for (const [buyerKey, webhookUrl] of hooks.entries()) {
+      const rec = await this._readBuyerKey(buyerKey);
+      if (!rec || Number(rec.alertAccessExpiresAtMs || 0) < nowMs) continue;
+      if (!isSafeWebhookUrl(webhookUrl)) continue;
+      try {
+        await this.fetchImpl(webhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "User-Agent": "ProofMarket-WhaleAlert/1.0" },
+          body: JSON.stringify({
+            event: "WHALE_CONTEXT_EXIT_DETECTED",
+            timestampUtc: new Date(nowMs).toISOString(),
+            exitAlertState,
+          }),
+        });
+        sent += 1;
+      } catch {
+        // best-effort delivery
+      }
+    }
+    return sent;
+  }
+
+  /**
+   * Public FREE Commit-Reveal Museum: shows ONLY sealed commitments and matured outcomes.
+   * ZERO live alpha leaked, ZERO internal logic disclosed.
+   */
+  async getPublicMuseum({ limit = 30, nowMs = Date.now(), baseUrl = "" } = {}) {
+    const museum = await this._readMuseum();
+    const cleanLimit = Math.max(1, Math.min(100, Number(limit) || 30));
+
+    let maturedCount = 0;
+    let alignedHits = 0;
+    let divergedMisses = 0;
+
+    const entries = museum.slice(0, cleanLimit).map((e) => {
+      const isMatured = nowMs >= Number(e.revealAtMs || 0);
+      if (!isMatured) {
+        const remainingHours = Math.max(1, Math.ceil((Number(e.revealAtMs) - nowMs) / (3600 * 1000)));
+        return {
+          callId: e.callId,
+          weekId: e.weekId,
+          status: "SEALED_ACTIVE_SWING",
+          horizon: e.horizon || "SWING_7D",
+          committedAtUtc: e.committedAtUtc,
+          revealAtUtc: e.revealAtUtc,
+          remainingHours,
+          commitSha256: e.commitSha256,
+          note: "Live swing positioning context is AES-256-GCM sealed until the 10-day reveal horizon expires.",
+        };
+      }
+
+      maturedCount += 1;
+      let revealed = null;
+      try {
+        revealed = isEncryptedVaultEnvelope(e.sealedPayload) ? decryptVaultPayload(e.sealedPayload) : e.sealedPayload;
+      } catch {
+        revealed = null;
+      }
+
+      const align = e.realizedOutcome?.directionalAlignment || null;
+      if (align === "ALIGNED_HIT") alignedHits += 1;
+      else if (align === "DIVERGED_MISS") divergedMisses += 1;
+
+      return {
+        callId: e.callId,
+        weekId: e.weekId,
+        status: "REVEALED_HISTORICAL_PROOF",
+        horizon: e.horizon || "SWING_7D",
+        committedAtUtc: e.committedAtUtc,
+        revealAtUtc: e.revealAtUtc,
+        commitSha256: e.commitSha256,
+        revealedContext: revealed,
+        realizedOutcome: e.realizedOutcome || null,
+      };
+    });
+
+    const scoredTotal = alignedHits + divergedMisses;
+    return {
+      ok: true,
+      product: "Whale Context — Deep Water vs. Sandbank Swing Museum",
+      methodologyDisclosure: "BLACK_BOX_PROPRIETARY_CLOSED",
+      publicContextClasses: [
+        "DEEP_WATER_WHALE",
+        "SANDBANK_STRANDED",
+        "ILLUSORY_SANDBANK_HOLD",
+      ],
+      trackRecordSummary: {
+        totalSealedCommits: museum.length,
+        maturedRevealedCalls: maturedCount,
+        scoredDirectionalCalls: scoredTotal,
+        alignedHits,
+        divergedMisses,
+        verifiedHitRatePct: scoredTotal > 0 ? Math.round((alignedHits / scoredTotal) * 1000) / 10 : null,
+      },
+      pricingModelUsdc: {
+        initialWeeklyContextAndProjection: WHALE_CONTEXT_STANDARD_PRICE_USDC,
+        loyalty50PctOffNext3Renewals: WHALE_CONTEXT_LOYALTY_PRICE_USDC,
+        loyaltyDiscountRenewalsIncluded: WHALE_CONTEXT_LOYALTY_DISCOUNT_USES,
+        full4WeekMonthTotalUsdc:
+          WHALE_CONTEXT_STANDARD_PRICE_USDC + WHALE_CONTEXT_LOYALTY_PRICE_USDC * WHALE_CONTEXT_LOYALTY_DISCOUNT_USES,
+        includedBuyerBonuses: [
+          "Exclusive Closure/Exit Detection Alert Key (7 days, polling + webhook)",
+          "Bonus Fast Positioning Radar across audited whales (7 days)",
+        ],
+      },
+      endpoints: baseUrl
+        ? {
+            weeklyBriefPaid: `${baseUrl}/api/whale-context/weekly-brief`,
+            exitAlertBuyerOnly: `${baseUrl}/api/whale-context/exit-alert`,
+            bonusRadarBuyerOnly: `${baseUrl}/api/whale-context/radar`,
+          }
+        : undefined,
+      disclaimer: SWING_CONTEXT_DISCLAIMER,
+      entries,
+    };
+  }
+
+  /**
+   * Computes dynamic price ($25.00 standard vs $12.50 50%-OFF loyalty for next 3 renewals).
+   */
+  async resolveCheckoutPrice(existingBuyerKey = "") {
+    const rec = await this._readBuyerKey(existingBuyerKey);
+    if (rec && Number(rec.discountUsesRemaining || 0) > 0) {
+      return {
+        priceUsdc: WHALE_CONTEXT_LOYALTY_PRICE_USDC,
+        microUnits: Math.round(WHALE_CONTEXT_LOYALTY_PRICE_USDC * 1e6),
+        tier: "LOYALTY_50PCT_OFF",
+        discountApplied: true,
+        discountUsesRemainingBeforePurchase: Number(rec.discountUsesRemaining),
+        existingBuyerKey: rec.buyerKey,
+      };
+    }
+    return {
+      priceUsdc: WHALE_CONTEXT_STANDARD_PRICE_USDC,
+      microUnits: Math.round(WHALE_CONTEXT_STANDARD_PRICE_USDC * 1e6),
+      tier: "STANDARD_WEEKLY_BRIEF",
+      discountApplied: false,
+      discountUsesRemainingBeforePurchase: 0,
+      existingBuyerKey: rec ? rec.buyerKey : null,
+    };
+  }
+
+  /**
+   * Issues a new `whk_*` key (with 3x 50% OFF loyalty renewals) or renews an existing key.
+   */
+  async issueOrRenewBuyerKey({ existingBuyerKey = "", payerAddress = "", txHash = "", paidUsdc = 25.0, nowMs = Date.now() } = {}) {
+    const existing = await this._readBuyerKey(existingBuyerKey);
+    const accessWindowMs = WHALE_CONTEXT_ACCESS_DAYS * DAY_MS;
+
+    if (existing) {
+      const usedDiscount = Number(existing.discountUsesRemaining || 0) > 0;
+      const nextBaseMs = Math.max(nowMs, Number(existing.alertAccessExpiresAtMs || 0));
+      const updated = {
+        ...existing,
+        payerAddress: payerAddress || existing.payerAddress,
+        lastTxHash: txHash || existing.lastTxHash,
+        lastPaidUsdc: paidUsdc,
+        purchasesCount: Number(existing.purchasesCount || 1) + 1,
+        discountUsesRemaining: usedDiscount ? Number(existing.discountUsesRemaining) - 1 : 0,
+        alertAccessExpiresAtMs: nextBaseMs + accessWindowMs,
+        alertAccessExpiresAtUtc: new Date(nextBaseMs + accessWindowMs).toISOString(),
+        updatedAtUtc: new Date(nowMs).toISOString(),
+      };
+      await this._writeBuyerKey(updated);
+      return updated;
+    }
+
+    const buyerKey = `whk_${crypto.randomBytes(20).toString("hex")}`;
+    const created = {
+      buyerKey,
+      payerAddress: String(payerAddress || "").toLowerCase(),
+      firstTxHash: txHash,
+      lastTxHash: txHash,
+      lastPaidUsdc: paidUsdc,
+      purchasesCount: 1,
+      discountUsesRemaining: WHALE_CONTEXT_LOYALTY_DISCOUNT_USES,
+      createdAtUtc: new Date(nowMs).toISOString(),
+      updatedAtUtc: new Date(nowMs).toISOString(),
+      alertAccessExpiresAtMs: nowMs + accessWindowMs,
+      alertAccessExpiresAtUtc: new Date(nowMs + accessWindowMs).toISOString(),
+    };
+    await this._writeBuyerKey(created);
+    return created;
+  }
+
+  async getPaidWeeklyBriefDeliverable() {
+    const state = await this._readState();
+    if (!state || !state.weeklyBrief) {
+      return { ok: false, status: 503, error: "WHALE_CONTEXT_NOT_YET_SEALED" };
+    }
+    return {
+      ok: true,
+      callId: state.callId,
+      commitSha256: state.commitSha256,
+      generatedAtUtc: state.generatedAtUtc,
+      weeklyBrief: state.weeklyBrief,
+      exitAlertSnapshot: state.exitAlertState,
+      bonusRadarPreviewCount: state.auditedRadar?.auditedWhalesCount || 0,
+      disclaimer: state.disclaimer || SWING_CONTEXT_DISCLAIMER,
+    };
+  }
+
+  async validateActiveBuyerKey(buyerKey, { nowMs = Date.now() } = {}) {
+    const clean = String(buyerKey || "").trim();
+    if (!clean) {
+      return { ok: false, status: 401, error: "BUYER_KEY_REQUIRED", reason: "Provide your paid `whk_*` key in X-Whale-Key header." };
+    }
+    const rec = await this._readBuyerKey(clean);
+    if (!rec) {
+      return { ok: false, status: 403, error: "INVALID_BUYER_KEY", reason: "Buyer key not found." };
+    }
+    if (nowMs > Number(rec.alertAccessExpiresAtMs || 0)) {
+      return {
+        ok: false,
+        status: 403,
+        error: "BUYER_KEY_EXPIRED",
+        reason: "Your 7-day access window expired. Renew via GET /api/whale-context/weekly-brief with X-Whale-Key to claim your 50% OFF loyalty discount if remaining.",
+        discountUsesRemaining: Number(rec.discountUsesRemaining || 0),
+        nextRenewalPriceUsdc: Number(rec.discountUsesRemaining || 0) > 0 ? WHALE_CONTEXT_LOYALTY_PRICE_USDC : WHALE_CONTEXT_STANDARD_PRICE_USDC,
+      };
+    }
+    return { ok: true, keyRecord: rec };
+  }
+
+  async getExitAlertForBuyer(buyerKey, { nowMs = Date.now() } = {}) {
+    const auth = await this.validateActiveBuyerKey(buyerKey, { nowMs });
+    if (!auth.ok) return auth;
+    const state = await this._readState();
+    if (!state?.exitAlertState) {
+      return { ok: false, status: 503, error: "WHALE_CONTEXT_NOT_YET_SEALED" };
+    }
+    return {
+      ok: true,
+      buyerKeyStatus: {
+        validUntilUtc: auth.keyRecord.alertAccessExpiresAtUtc,
+        discountUsesRemaining: auth.keyRecord.discountUsesRemaining,
+        nextRenewalPriceUsdc:
+          auth.keyRecord.discountUsesRemaining > 0 ? WHALE_CONTEXT_LOYALTY_PRICE_USDC : WHALE_CONTEXT_STANDARD_PRICE_USDC,
+      },
+      exitAlert: state.exitAlertState,
+      disclaimer: SWING_CONTEXT_DISCLAIMER,
+    };
+  }
+
+  async subscribeBuyerWebhook(buyerKey, webhookUrl, { nowMs = Date.now() } = {}) {
+    const auth = await this.validateActiveBuyerKey(buyerKey, { nowMs });
+    if (!auth.ok) return auth;
+    if (!isSafeWebhookUrl(webhookUrl)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "INVALID_WEBHOOK_URL",
+        reason: "Webhook must be a public HTTPS URL (localhost and private IP ranges are blocked).",
+      };
+    }
+    await this._readWebhooks();
+    this.memoryWebhooks.set(auth.keyRecord.buyerKey, String(webhookUrl).trim());
+    await this._writeWebhooks();
+    return {
+      ok: true,
+      subscribed: true,
+      event: "WHALE_CONTEXT_EXIT_DETECTED",
+      validUntilUtc: auth.keyRecord.alertAccessExpiresAtUtc,
+    };
+  }
+
+  /**
+   * Bonus Gift for paid buyers: fast positioning search over audited whales (ZERO formulas revealed).
+   */
+  async searchBonusRadarForBuyer(buyerKey, { query = "", contextClass = "", side = "", nowMs = Date.now() } = {}) {
+    const auth = await this.validateActiveBuyerKey(buyerKey, { nowMs });
+    if (!auth.ok) return auth;
+    const state = await this._readState();
+    if (!state?.auditedRadar) {
+      return { ok: false, status: 503, error: "WHALE_CONTEXT_NOT_YET_SEALED" };
+    }
+    const q = String(query || "").trim().toLowerCase();
+    const cls = String(contextClass || "").trim().toUpperCase();
+    const sd = String(side || "").trim().toUpperCase();
+
+    let rows = Array.isArray(state.auditedRadar.whales) ? state.auditedRadar.whales : [];
+    if (cls) {
+      rows = rows.filter((w) => String(w.contextClass || "").toUpperCase().includes(cls));
+    }
+    if (sd && (sd === "LONG" || sd === "SHORT" || sd === "FLAT")) {
+      rows = rows.filter((w) => String(w.primarySide || "").toUpperCase() === sd);
+    }
+    if (q) {
+      rows = rows.filter(
+        (w) =>
+          String(w.whaleId || "").toLowerCase().includes(q) ||
+          String(w.walletHint || "").toLowerCase().includes(q) ||
+          String(w.primaryAsset || "").toLowerCase().includes(q) ||
+          String(w.contextClass || "").toLowerCase().includes(q) ||
+          String(w.waterDepthBand || "").toLowerCase().includes(q)
+      );
+    }
+
+    return {
+      ok: true,
+      bonusGift: "AUDITED_WHALE_FAST_POSITIONING_RADAR",
+      updatedAtUtc: state.auditedRadar.updatedAtUtc,
+      totalAudited: state.auditedRadar.auditedWhalesCount,
+      matchedCount: rows.length,
+      filtersApplied: { q: q || null, contextClass: cls || null, side: sd || null },
+      buyerKeyStatus: {
+        validUntilUtc: auth.keyRecord.alertAccessExpiresAtUtc,
+        discountUsesRemaining: auth.keyRecord.discountUsesRemaining,
+      },
+      whales: rows,
+      disclaimer: SWING_CONTEXT_DISCLAIMER,
+    };
+  }
+}
+
+export const defaultWhaleContextVault = new WhaleContextVault();
