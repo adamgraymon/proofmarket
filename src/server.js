@@ -901,7 +901,7 @@ export async function createProofMarketServer({
         const quantGapPass = await x402Ledger.issueNotaryTrialPass({
           storeHandle: "quantgap",
           notaryId: reg.notaryId,
-          creditMicroUsdc: 250_000,
+          creditMicroUsdc: 225_000,
           ttlHours: 72,
         });
         const qw = reg.quantWhileKeyRecord;

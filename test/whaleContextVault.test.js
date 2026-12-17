@@ -263,7 +263,7 @@ test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Nota
     return { ok: false, status: 404, json: async () => ({}) };
   };
 
-  const { server, engine } = await createProofMarketServer({ port: 0, ephemeralMemoryOnly: true, fetchImpl: fakeFetch });
+  const { server, engine, x402Ledger } = await createProofMarketServer({ port: 0, ephemeralMemoryOnly: true, fetchImpl: fakeFetch });
   const testOwnerKey = "pm_test_owner_key_notary500k";
   engine.stores.set("quantgap", {
     handle: "quantgap",
@@ -324,20 +324,38 @@ test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Nota
     });
     assert.equal(dupClaim.status, 409);
 
-    // 4. Minted qw_* key unlocks QuantWhile weekly-brief (200), exit-alert (200) & radar (200)
+    // 4. Minted qw_* key unlocks QuantWhile weekly-brief ONCE (200), then 2nd call hits 402 at $12.50 (50% OFF!)
     const qwKey = claimJson.quantWhileTrialKey.quantWhileKey;
     const brief = await fetch(`${base}/api/quantwhile/weekly-brief`, { headers: { "X-QuantWhile-Key": qwKey } });
     assert.equal(brief.status, 200);
     const briefJson = await brief.json();
     assert.equal(briefJson.settlementMode, "NOTARY_500K_TRIAL_72H");
     assert.equal(briefJson.weeklyBrief.primaryContext, "ILLUSORY_SANDBANK_HOLD");
+    assert.equal(briefJson.exclusiveBuyerKey.trialBriefReadsRemaining, 0);
+
+    const brief2 = await fetch(`${base}/api/quantwhile/weekly-brief`, { headers: { "X-QuantWhile-Key": qwKey } });
+    assert.equal(brief2.status, 402);
+    const brief2Json = await brief2.json();
+    assert.equal(brief2Json.accepts[0].maxAmountRequired, "12500000"); // 50% OFF ($12.50)
 
     const radar = await fetch(`${base}/api/quantwhile/radar?q=SANDBANK`, { headers: { "X-QuantWhile-Key": qwKey } });
     assert.equal(radar.status, 200);
     const radarJson = await radar.json();
     assert.equal(radarJson.matchedCount, 1);
 
-    // 5. Anonymous request WITHOUT key STILL gets 402 ($25.00 USDC) -> Coinbase Bazaar untouched!
+    // 5. QuantGap trial pass enforces max 15 calls/day (16th call same day -> 429)
+    assert.equal(claimJson.quantGapTrialPass.maxCallsPerDay, 15);
+    const qgPassKey = claimJson.quantGapTrialPass.accessPassKey;
+    for (let i = 0; i < 15; i++) {
+      const c = await x402Ledger.consumeAccessPass(qgPassKey, "quantgap", { costMicroUsdc: 5000 });
+      assert.equal(c.ok, true);
+    }
+    const call16 = await x402Ledger.consumeAccessPass(qgPassKey, "quantgap", { costMicroUsdc: 5000 });
+    assert.equal(call16.ok, false);
+    assert.equal(call16.status, 429);
+    assert.equal(call16.error, "ACCESS_PASS_DAILY_LIMIT_REACHED");
+
+    // 6. Anonymous request WITHOUT key STILL gets 402 ($25.00 USDC) -> Coinbase Bazaar untouched!
     const anon = await fetch(`${base}/api/quantwhile/weekly-brief`);
     assert.equal(anon.status, 402);
   } finally {

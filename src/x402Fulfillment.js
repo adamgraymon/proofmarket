@@ -1076,6 +1076,9 @@ export class X402FulfillmentLedger {
       tier: "NOTARY_500K_TRIAL_72H",
       maxCalls: Math.floor(cleanCredit / 5000),
       remainingCalls: Math.floor(cleanCredit / 5000),
+      maxCallsPerDay: 15,
+      dailyUsageDateUtc: new Date(nowMs).toISOString().slice(0, 10),
+      dailyUsageCount: 0,
       issuedUnitMicroUsdc: 5000,
       totalCreditMicroUsdc: cleanCredit,
       balanceMicroUsdc: cleanCredit,
@@ -1096,9 +1099,9 @@ export class X402FulfillmentLedger {
       tier: passRecord.tier,
       storeHandle: passRecord.storeHandle,
       balanceMicroUsdc: passRecord.balanceMicroUsdc,
-      creditUsdEquivalent: Number((cleanCredit / 1e6).toFixed(2)),
-      maxMicroCalls005: Math.floor(cleanCredit / 5000),
-      maxFullSnapshots05: Math.floor(cleanCredit / 50_000),
+      creditUsdEquivalent: Number((cleanCredit / 1e6).toFixed(3)),
+      maxCallsPerDay: passRecord.maxCallsPerDay,
+      maxTotalCalls72h: passRecord.maxCalls,
       expiresAt: passRecord.expiresAt,
       headerName: "X-API-Key",
     };
@@ -1146,6 +1149,25 @@ export class X402FulfillmentLedger {
       return { ok: false, status: 402, error: "ACCESS_PASS_EXPIRED", reason: `Access pass expired at ${rec.expiresAt}. Send a new USDC payment to renew.` };
     }
 
+    // Enforce per-day cap when configured (e.g. 500K Milestone Notary Trial: max 15 calls/day)
+    if (Number(rec.maxCallsPerDay) > 0) {
+      const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
+      if (rec.dailyUsageDateUtc !== todayUtc) {
+        rec.dailyUsageDateUtc = todayUtc;
+        rec.dailyUsageCount = 0;
+      }
+      if (Number(rec.dailyUsageCount || 0) >= Number(rec.maxCallsPerDay)) {
+        return {
+          ok: false,
+          status: 429,
+          error: "ACCESS_PASS_DAILY_LIMIT_REACHED",
+          reason: `Daily trial quota reached (${rec.maxCallsPerDay} calls/day UTC). Quota resets tomorrow UTC, or pay via x402 USDC for unlimited access.`,
+          maxCallsPerDay: Number(rec.maxCallsPerDay),
+          dailyUsageDateUtc: todayUtc,
+        };
+      }
+    }
+
     // Backfill balanceMicroUsdc transparently for legacy passes issued prior to micro-USDC ledger upgrade
     const fallbackMult = PASS_TIERS[rec.tier]?.multiplier || 3;
     const unitMicro = Number(rec.issuedUnitMicroUsdc) > 0
@@ -1174,6 +1196,11 @@ export class X402FulfillmentLedger {
 
     rec.balanceMicroUsdc -= chargeMicro;
     rec.remainingCalls = Math.floor(rec.balanceMicroUsdc / unitMicro);
+    if (Number(rec.maxCallsPerDay) > 0) {
+      const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
+      rec.dailyUsageDateUtc = todayUtc;
+      rec.dailyUsageCount = Number(rec.dailyUsageCount || 0) + 1;
+    }
     rec.lastUsedAt = new Date(nowMs).toISOString();
     this.passes.set(keyHash, rec);
     if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {

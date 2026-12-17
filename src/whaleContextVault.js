@@ -31,7 +31,7 @@ const REDIS_WEBHOOKS_KEY = "proofmarket:whale-context:webhooks:v1";
 const REDIS_NOTARY_REGISTRY_KEY = "proofmarket:notary-500k:registry:v1";
 const MAX_MUSEUM_ENTRIES = 120;
 export const NOTARY_500K_TRIAL_HOURS = 72;
-export const NOTARY_500K_MAX_BRIEF_READS = 5;
+export const NOTARY_500K_MAX_BRIEF_READS = 1;
 export const REQUIRED_STAR_REPOS = Object.freeze([
   "adamgraymon/quantgap-signals",
   "adamgraymon/proofmarket",
