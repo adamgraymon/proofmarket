@@ -600,6 +600,25 @@
               </div>
             </div>
 
+            <div id="quantwhileSpotlightPanel" class="panel" style="border-color:var(--purple-border);">
+              <div class="panel-head">
+                <div>
+                  <div class="panel-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span>QuantWhile</span>
+                    <span class="pill" style="background:var(--purple-dim);border:1px solid var(--purple-border);color:#ddd6fe;">BLACK-BOX · CRYPTO BTC &amp; ETH SWING (7D+)</span>
+                  </div>
+                  <div class="dim">Deep Water vs. Sandbank vs. Illusory Sandbank Hold · Closed Quantitative Context</div>
+                </div>
+                <div style="text-align:right;">
+                  <div class="mono" style="font-weight:700;color:var(--green);font-size:14px;">$25.00 USDC</div>
+                  <div class="dim mono">Next 3 renewals: $12.50 (50% OFF)</div>
+                </div>
+              </div>
+              <div class="panel-body" id="quantwhileSpotlightBody">
+                <div class="muted">Loading live QuantWhile Museum &amp; SHA-256 commits...</div>
+              </div>
+            </div>
+
             <div class="panel">
               <div class="panel-head">
                 <div class="panel-title">Active Opt-In Agent Stores (${cachedStores.length})</div>
@@ -643,8 +662,149 @@
       window.__flatProducts = flatProducts;
       renderOrderbookRows(flatProducts);
       renderCommercialCards(cachedStores);
+      loadQuantWhileSpotlight();
       if (defaultPaid) {
         loadExecutionTicket(selectedTicket.handle, selectedTicket.productId);
+      }
+    }
+
+    async function loadQuantWhileSpotlight() {
+      const box = document.getElementById("quantwhileSpotlightBody");
+      if (!box) return;
+      try {
+        const m = await fetch("/api/quantwhile/museum").then((r) => r.json());
+        if (!m || !m.ok) throw new Error("unavailable");
+        const proof = m.historicalQuantitativeProof || {};
+        const cal = proof.empiricalCalibrationMetrics || {};
+        const scale = proof.dataScale || {};
+        const cohort = proof.auditedCohortContrastSnapshot || {};
+        const lfm = m.liveForwardMuseum || {};
+        const entries = Array.isArray(m.entries) ? m.entries.slice(0, 4) : [];
+        const market = m.marketCovered || {};
+
+        const commitRows = entries.length
+          ? entries
+              .map((e) => {
+                const isSealed = e.status === "SEALED_ACTIVE_SWING";
+                const badge = isSealed
+                  ? `<span class="pill pill-amber mono">SEALED · ${esc(e.remainingHours)}h left</span>`
+                  : `<span class="pill pill-green mono">REVEALED</span>`;
+                const outcomeText = isSealed
+                  ? `Reveals ${esc(String(e.revealAtUtc || "").slice(0, 10))}`
+                  : esc(e.realizedOutcome?.directionalAlignment || "MATURED");
+                return `<tr>
+                  <td class="mono" style="font-weight:600;">${esc(e.callId)}</td>
+                  <td>${badge}</td>
+                  <td class="mono dim">${esc(String(e.commitSha256 || "").slice(0, 18))}...</td>
+                  <td class="mono" style="text-align:right;">${outcomeText}</td>
+                </tr>`;
+              })
+              .join("")
+          : `<tr><td colspan="4" class="dim" style="text-align:center;padding:10px;">First SHA-256 commit scheduled automatically.</td></tr>`;
+
+        box.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div style="font-size:13px;color:var(--text);line-height:1.55;">
+              <b>Market:</b> ${esc(market.assetClass || "Crypto Perpetual Futures (BTC & ETH Lead)")}.
+              Separates proven multi-cycle <b>Deep-Water</b> survivor whales from <b>Sandbank Stranded</b> accounts fighting the tide — and flags <b>Illusory Sandbanks</b> while swing theses mature.
+              <span class="dim">Methodology is strictly closed black-box; only quantitative proof and SHA-256 commit-reveal outcomes are published.</span>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;">
+              <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:9px 11px;">
+                <div class="dim">2-Yr Calibration (BTC)</div>
+                <div class="mono" style="font-size:15px;font-weight:700;color:var(--green);">${esc(cal.directionalAlignment72hPct ?? 67)}% · N=${esc(scale.nonOverlappingSwingSignalsN ?? 109)}</div>
+                <div class="dim mono">p=${esc(cal.binomialPValue ?? 0.000253)}</div>
+              </div>
+              <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:9px 11px;">
+                <div class="dim">Profit Factor (72h)</div>
+                <div class="mono" style="font-size:15px;font-weight:700;color:var(--text);">${esc(cal.profitFactor72h ?? 4.13)}x</div>
+                <div class="dim mono">EV +${esc(cal.meanExpectedReturn72hPct ?? 2.17)}% / signal</div>
+              </div>
+              <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:9px 11px;">
+                <div class="dim">Cross-Regime Proof</div>
+                <div class="mono" style="font-size:14px;font-weight:700;color:var(--blue);">${esc(cal.crossRegimeStability?.bullRegime2025Alignment24hPct ?? 69)}% / ${esc(cal.crossRegimeStability?.bearRegime2026Alignment72hPct ?? 70.6)}%</div>
+                <div class="dim mono">2025 Bull / 2026 Bear</div>
+              </div>
+              <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:9px 11px;">
+                <div class="dim">Audited Cohort Split</div>
+                <div class="mono" style="font-size:13px;font-weight:700;color:var(--green);">${esc(cohort.deepWaterCohortCumulativePnlUsd || "> $640M")}</div>
+                <div class="dim mono">vs ${esc(cohort.strandedCohortCumulativePnlUsd || "< -$53M")} stranded</div>
+              </div>
+            </div>
+
+            <div style="background:var(--surface-deep);border:1px solid var(--border);border-radius:6px;padding:10px 12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+                <span class="mono" style="font-size:12px;font-weight:700;color:var(--text);">Live SHA-256 Commit-Reveal Museum (${esc(lfm.totalSealedCommits || 0)} sealed · auto-reveals Day +10)</span>
+                <span class="dim mono">Zero live alpha leaked</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Call ID</th>
+                      <th>Status</th>
+                      <th>Commit SHA-256</th>
+                      <th style="text-align:right;">Horizon / Result</th>
+                    </tr>
+                  </thead>
+                  <tbody>${commitRows}</tbody>
+                </table>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <a class="btn btn-sm btn-primary" href="/api/quantwhile/weekly-brief" target="_blank" rel="noopener">Unlock Weekly Swing Brief ($25 · 402 x402)</a>
+              <a class="btn btn-sm btn-ghost" href="/api/quantwhile/museum" target="_blank" rel="noopener">Inspect Full Museum JSON</a>
+              <button class="btn btn-sm btn-escrow" onclick="toggleQuantWhileBuyerTools()">Buyer Key Portal (Exit Alert + Bonus Radar)</button>
+            </div>
+
+            <div id="quantwhileBuyerTools" style="display:none;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:6px;padding:12px;">
+              <div style="font-size:12.5px;font-weight:600;margin-bottom:8px;">Active Buyer Portal (<span class="mono">qw_*</span> key unlocked on purchase · includes 3× 50% OFF renewals at $12.50 USDC)</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <input id="qwKeyInput" class="input mono" placeholder="Paste your paid qw_... key" style="flex:1;min-width:210px;padding:6px 10px;font-size:12px;" />
+                <input id="qwRadarQuery" class="input mono" placeholder="Radar filter (e.g. BTC, ETH, SANDBANK)" style="width:210px;padding:6px 10px;font-size:12px;" />
+                <button class="btn btn-sm btn-primary" onclick="runQuantWhileBuyerCheck('exit')">Check Exit Alert</button>
+                <button class="btn btn-sm btn-ghost" onclick="runQuantWhileBuyerCheck('radar')">Search Bonus Radar</button>
+              </div>
+              <pre id="qwBuyerOutput" class="mono dim" style="white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;background:var(--surface-deep);padding:8px;border-radius:4px;border:1px solid var(--border);">Enter your active qw_* key to poll closure alerts or search audited positioning.</pre>
+            </div>
+
+            <div class="dim" style="font-size:11.5px;border-top:1px solid var(--border);padding-top:8px;">
+              <b>Swing Context Only (7d+):</b> Not intraday, not scalping, not financial advice. Empirical history does not guarantee future outcomes; even Deep-Water whales hold through illusory sandbank drawdowns. Month (4 weeks) = $62.50 USDC ($25 + 3× $12.50).
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="muted">QuantWhile live museum temporarily unavailable. <a href="/api/quantwhile/museum" target="_blank">Open API directly</a>.</div>`;
+      }
+    }
+
+    function toggleQuantWhileBuyerTools() {
+      const el = document.getElementById("quantwhileBuyerTools");
+      if (!el) return;
+      el.style.display = el.style.display === "none" ? "block" : "none";
+    }
+
+    async function runQuantWhileBuyerCheck(mode) {
+      const key = (document.getElementById("qwKeyInput")?.value || "").trim();
+      const q = (document.getElementById("qwRadarQuery")?.value || "").trim();
+      const out = document.getElementById("qwBuyerOutput");
+      if (!out) return;
+      if (!key) {
+        out.textContent = "Provide an active paid qw_* key (issued on $25 USDC purchase at /api/quantwhile/weekly-brief).";
+        return;
+      }
+      out.textContent = "Querying encrypted vault...";
+      try {
+        const endpoint = mode === "radar"
+          ? `/api/quantwhile/radar?q=${encodeURIComponent(q)}`
+          : "/api/quantwhile/exit-alert";
+        const resp = await fetch(endpoint, { headers: { "X-QuantWhile-Key": key } });
+        const json = await resp.json();
+        out.textContent = JSON.stringify(json, null, 2);
+      } catch (e) {
+        out.textContent = `Request failed: ${e.message}`;
       }
     }
 
