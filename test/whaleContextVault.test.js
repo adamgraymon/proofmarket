@@ -97,8 +97,11 @@ test("WhaleContextVault: Commit-Reveal Museum seals active swing and auto-reveal
   assert.equal(oldEntry.revealedContext.primaryContext, "ILLUSORY_SANDBANK_HOLD");
   assert.equal(oldEntry.realizedOutcome.directionalAlignment, "ALIGNED_HIT");
   assert.equal(oldEntry.realizedOutcome.btcChangePct, -10);
-  assert.equal(matured.trackRecordSummary.alignedHits, 1);
-  assert.equal(matured.trackRecordSummary.verifiedHitRatePct, 100);
+  assert.equal(matured.liveForwardMuseum.alignedHits, 1);
+  assert.equal(matured.liveForwardMuseum.verifiedHitRatePct, 100);
+  assert.equal(matured.brand, "QuantWhile");
+  assert.equal(matured.historicalQuantitativeProof.dataScale.nonOverlappingSwingSignalsN, 109);
+  assert.equal(matured.historicalQuantitativeProof.empiricalCalibrationMetrics.profitFactor72h, 4.13);
 });
 
 test("WhaleContextVault: $25 initial -> 3x 50% OFF ($12.50) loyalty renewals -> returns to $25 on 5th purchase", async () => {
@@ -110,9 +113,9 @@ test("WhaleContextVault: $25 initial -> 3x 50% OFF ($12.50) loyalty renewals -> 
   assert.equal(q1.priceUsdc, WHALE_CONTEXT_STANDARD_PRICE_USDC);
   assert.equal(q1.discountApplied, false);
 
-  // Purchase #1 -> issues whk_* with 3x 50% off renewals
+  // Purchase #1 -> issues qw_* with 3x 50% off renewals
   const k1 = await vault.issueOrRenewBuyerKey({ payerAddress: "0x1111111111111111111111111111111111111111", txHash: "0xtx1", paidUsdc: 25, nowMs: t0 });
-  assert.match(k1.buyerKey, /^whk_[a-f0-9]{40}$/);
+  assert.match(k1.buyerKey, /^qw_[a-f0-9]{40}$/);
   assert.equal(k1.discountUsesRemaining, 3);
 
   // Purchases #2, #3, #4 -> $12.50 (50% OFF)
@@ -175,15 +178,18 @@ test("WhaleContextVault: Buyer-only Exit Alert, SSRF webhook guard, auto-dispatc
   assert.equal(radar.whales[0].whaleId, "AU-07");
 });
 
-test("HTTP integration & Zero-IP-Leak audit: /api/whale-context routes serve 402 ($25), Museum (200), and lock buyer routes (401)", async () => {
-  // Static Zero-Leak audit of public whaleContextVault.js
+test("HTTP integration & Zero-IP-Leak audit: /api/quantwhile routes serve 402 ($25), Museum+Proof (200), and lock buyer routes (401)", async () => {
+  // Static Zero-Leak audit of public whaleContextVault.js (ZERO formulas, ZERO thresholds, ZERO private addresses!)
   const src = await fs.readFile(path.resolve(__dirname, "..", "src", "whaleContextVault.js"), "utf8");
-  for (const forbidden of ["sma200", "strain_z", "days_post_halving", "0xecb63caa", "0x7fdafde5", "0x15a4f009", "0x64b766b0"]) {
+  for (const forbidden of [
+    "sma200", "sma-200", "strain_z", "halving", "540", "funding", "fear", "greed",
+    "0xecb63caa", "0x7fdafde5", "0x15a4f009", "0x64b766b0",
+  ]) {
     assert.equal(src.toLowerCase().includes(forbidden.toLowerCase()), false, `Public vault must NOT contain ${forbidden}`);
   }
 
   const { server, engine } = await createProofMarketServer({ port: 0, ephemeralMemoryOnly: true });
-  const testOwnerKey = "pm_test_owner_key_whale_context_v1";
+  const testOwnerKey = "pm_test_owner_key_quantwhile_v1";
   engine.stores.set("quantgap", {
     handle: "quantgap",
     payoutWalletUsdc: "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4",
@@ -196,48 +202,50 @@ test("HTTP integration & Zero-IP-Leak audit: /api/whale-context routes serve 402
     const base = `http://127.0.0.1:${actualPort}`;
 
     // 0. Private Ingest enforces 401/403 owner auth and accepts valid owner key (200)
-    const ingNoAuth = await fetch(`${base}/api/whale-context/ingest`, {
+    const ingNoAuth = await fetch(`${base}/api/quantwhile/ingest`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(makeSampleBundle()),
     });
     assert.equal(ingNoAuth.status, 401);
-    const ingBadAuth = await fetch(`${base}/api/whale-context/ingest`, {
+    const ingBadAuth = await fetch(`${base}/api/quantwhile/ingest`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-store-owner-key": "wrong" },
       body: JSON.stringify(makeSampleBundle()),
     });
     assert.equal(ingBadAuth.status, 403);
-    const ingOk = await fetch(`${base}/api/whale-context/ingest`, {
+    const ingOk = await fetch(`${base}/api/quantwhile/ingest`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-store-owner-key": testOwnerKey },
       body: JSON.stringify(makeSampleBundle()),
     });
     assert.equal(ingOk.status, 200);
 
-    // 1. Museum is FREE (200) and shows sealed Commit #1 with ZERO live directional leak
-    const mRes = await fetch(`${base}/api/whale-context/museum`);
+    // 1. Museum is FREE (200) and shows QuantWhile overview + Quantitative Proof + sealed Commit #1 (ZERO live leak)
+    const mRes = await fetch(`${base}/api/quantwhile/museum`);
     assert.equal(mRes.status, 200);
     const mJson = await mRes.json();
     assert.equal(mJson.ok, true);
-    assert.equal(mJson.trackRecordSummary.totalSealedCommits, 1);
+    assert.equal(mJson.brand, "QuantWhile");
+    assert.equal(mJson.liveForwardMuseum.totalSealedCommits, 1);
     assert.equal(mJson.entries[0].status, "SEALED_ACTIVE_SWING");
     assert.equal(mJson.entries[0].revealedContext, undefined);
+    assert.equal(mJson.historicalQuantitativeProof.empiricalCalibrationMetrics.binomialPValue, 0.000253);
     assert.equal(mJson.pricingModelUsdc.initialWeeklyContextAndProjection, 25);
     assert.equal(mJson.pricingModelUsdc.loyalty50PctOffNext3Renewals, 12.5);
 
     // 2. Weekly brief returns 402 Payment Required for exact $25.00 USDC (25000000 micro-USDC)
-    const bRes = await fetch(`${base}/api/whale-context/weekly-brief`);
+    const bRes = await fetch(`${base}/api/quantwhile/weekly-brief`);
     assert.equal(bRes.status, 402);
     const bJson = await bRes.json();
     assert.equal(bJson.accepts.length, 1);
     assert.equal(bJson.accepts[0].maxAmountRequired, "25000000");
     assert.equal(bJson.pricingSummary.fullMonth4WeeksTotalUsdc, 62.5);
 
-    // 3. Buyer-only Exit Alert & Bonus Radar require X-Whale-Key (401 without key)
-    const eRes = await fetch(`${base}/api/whale-context/exit-alert`);
+    // 3. Buyer-only Exit Alert & Bonus Radar require X-QuantWhile-Key (401 without key)
+    const eRes = await fetch(`${base}/api/quantwhile/exit-alert`);
     assert.equal(eRes.status, 401);
-    const rRes = await fetch(`${base}/api/whale-context/radar`);
+    const rRes = await fetch(`${base}/api/quantwhile/radar`);
     assert.equal(rRes.status, 401);
   } finally {
     await new Promise((resolve) => server.close(resolve));

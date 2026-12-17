@@ -535,9 +535,9 @@ export async function createProofMarketServer({
         return sendJson(res, 200, museum);
       }
 
-      // === WHALE CONTEXT BLACK-BOX VAULT (DEEP WATER / SANDBANK / ILLUSORY SANDBANK) ===
+      // === QUANTWHILE BLACK-BOX VAULT (DEEP WATER / SANDBANK / ILLUSORY SANDBANK) ===
       // 1. Private Owner Ingest (Receives pre-computed black-box bundle from private engine; ZERO logic in public repo)
-      if (req.method === "POST" && url.pathname === "/api/whale-context/ingest") {
+      if (req.method === "POST" && (url.pathname === "/api/quantwhile/ingest" || url.pathname === "/api/whale-context/ingest")) {
         if (!enforceRateLimit("whale-context-ingest", 30, 10 * 60_000)) return;
         const rawStore = engine.stores.get("quantgap");
         if (!rawStore?.ownerKeyHash) {
@@ -565,22 +565,27 @@ export async function createProofMarketServer({
         return sendJson(res, saved.ok ? 200 : saved.status || 400, saved);
       }
 
-      // 2. Public FREE Commit-Reveal Museum ("Museo de Aciertos" — ZERO live alpha leaked, ZERO formulas revealed)
-      if (req.method === "GET" && url.pathname === "/api/whale-context/museum") {
+      // 2. Public FREE Commit-Reveal Museum & Quantitative Proof ("QuantWhile Museo" — ZERO live alpha leaked, ZERO formulas revealed)
+      if (req.method === "GET" && (url.pathname === "/api/quantwhile/museum" || url.pathname === "/api/whale-context/museum")) {
         const limit = Number(url.searchParams.get("limit") || 30);
         const museum = await whaleVault.getPublicMuseum({ limit, baseUrl });
         return sendJson(res, 200, museum);
       }
 
       // 3. Paid Weekly Swing Context & 7-Day Projection ($25.00 USDC initial | $12.50 USDC 50% OFF next 3 renewals)
-      if ((req.method === "GET" || req.method === "POST") && url.pathname === "/api/whale-context/weekly-brief") {
-        if (!enforceRateLimit("whale-context-brief", 60, 5 * 60_000)) return;
+      if ((req.method === "GET" || req.method === "POST") && (url.pathname === "/api/quantwhile/weekly-brief" || url.pathname === "/api/whale-context/weekly-brief")) {
+        if (!enforceRateLimit("quantwhile-brief", 60, 5 * 60_000)) return;
         const body = req.method === "POST" ? await readJsonBody(req) : {};
         const quantgapStore = engine.getStore("quantgap", baseUrl);
         if (!quantgapStore) return sendJson(res, 404, { ok: false, error: "STORE_NOT_FOUND" });
 
         const existingBuyerKey = String(
-          req.headers["x-whale-key"] || url.searchParams.get("key") || body?.whaleKey || ""
+          req.headers["x-quantwhile-key"] ||
+          req.headers["x-whale-key"] ||
+          url.searchParams.get("key") ||
+          body?.quantWhileKey ||
+          body?.whaleKey ||
+          ""
         ).trim();
         const pricing = await whaleVault.resolveCheckoutPrice(existingBuyerKey);
 
@@ -595,18 +600,18 @@ export async function createProofMarketServer({
         const uaHeader = String(req.headers["user-agent"] || "");
 
         const rawChallenge = buildStandardX402Challenge({
-          resourceUrl: `${baseUrl}/api/whale-context/weekly-brief`,
+          resourceUrl: `${baseUrl}/api/quantwhile/weekly-brief`,
           productTitle: pricing.discountApplied
-            ? `Whale Context Weekly Swing Brief + 7d Projection (50% OFF Loyalty Renewal #${4 - pricing.discountUsesRemainingBeforePurchase})`
-            : "Whale Context Weekly Swing Brief + 7d Projection + Exclusive Exit Alert Key + Bonus Audited Radar (Includes 3x 50% OFF Renewals)",
-          productId: "quantgap-whale-context-weekly",
-          storeHandle: "quantgap",
+            ? `QuantWhile Weekly Swing Context + 7d Projection (50% OFF Loyalty Renewal #${4 - pricing.discountUsesRemainingBeforePurchase})`
+            : "QuantWhile Weekly Swing Context + 7d Projection + Exclusive Exit Alert Key + Bonus Audited Radar (Includes 3x 50% OFF Renewals)",
+          productId: "quantwhile-swing-context-weekly",
+          storeHandle: "quantwhile",
           unitPriceUsdc: pricing.priceUsdc,
           payTo: quantgapStore.payoutWalletUsdc,
           httpMethod: req.method,
           bazaarMeta: {
-            category: "swing_whale_context_and_positioning",
-            tags: ["x402", "base", "usdc", "swing-context", "deep-water", "sandbank", "exit-alert"],
+            category: "quantwhile_swing_whale_context",
+            tags: ["quantwhile", "x402", "base", "usdc", "swing-context", "deep-water", "sandbank", "exit-alert"],
             outputSchema: {
               type: "object",
               properties: {
@@ -682,8 +687,8 @@ export async function createProofMarketServer({
               return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
             }
             const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
-              storeHandle: "quantgap",
-              productId: "quantgap-whale-context-weekly",
+              storeHandle: "quantwhile",
+              productId: "quantwhile-swing-context-weekly",
               paidUsdc: verification.paidUsdc,
               grantedTier: pricing.tier,
               payerAddress: verification.payerAddress,
@@ -726,8 +731,8 @@ export async function createProofMarketServer({
               return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
             }
             const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
-              storeHandle: "quantgap",
-              productId: "quantgap-whale-context-weekly",
+              storeHandle: "quantwhile",
+              productId: "quantwhile-swing-context-weekly",
               paidUsdc: verification.paidUsdc,
               grantedTier: pricing.tier,
               payerAddress: verification.payerAddress,
@@ -772,16 +777,16 @@ export async function createProofMarketServer({
             settlementMode,
             paymentReceipt,
             exclusiveBuyerKey: {
-              whaleKey: keyRec.buyerKey,
-              headerName: "X-Whale-Key",
+              quantWhileKey: keyRec.buyerKey,
+              headerName: "X-QuantWhile-Key",
               validUntilUtc: keyRec.alertAccessExpiresAtUtc,
               purchasesCount: keyRec.purchasesCount,
               loyalty50PctOffRemaining: keyRec.discountUsesRemaining,
               nextWeeklyRenewalUsdc: keyRec.discountUsesRemaining > 0 ? 12.5 : 25.0,
               unlockedBuyerEndpoints: {
-                exitAlertPolling: `${baseUrl}/api/whale-context/exit-alert`,
-                exitAlertWebhookSubscribe: `${baseUrl}/api/whale-context/alerts/webhook`,
-                bonusFastPositioningRadar: `${baseUrl}/api/whale-context/radar`,
+                exitAlertPolling: `${baseUrl}/api/quantwhile/exit-alert`,
+                exitAlertWebhookSubscribe: `${baseUrl}/api/quantwhile/alerts/webhook`,
+                bonusFastPositioningRadar: `${baseUrl}/api/quantwhile/radar`,
               },
             },
             ...(deliverable.ok
@@ -803,25 +808,25 @@ export async function createProofMarketServer({
       }
 
       // 4. Exclusive Buyer-Only Exit / Closure Detection Alert (Polling + Webhook)
-      if (req.method === "GET" && url.pathname === "/api/whale-context/exit-alert") {
-        if (!enforceRateLimit("whale-context-exit-alert", 120, 5 * 60_000)) return;
-        const buyerKey = String(req.headers["x-whale-key"] || url.searchParams.get("key") || "").trim();
+      if (req.method === "GET" && (url.pathname === "/api/quantwhile/exit-alert" || url.pathname === "/api/whale-context/exit-alert")) {
+        if (!enforceRateLimit("quantwhile-exit-alert", 120, 5 * 60_000)) return;
+        const buyerKey = String(req.headers["x-quantwhile-key"] || req.headers["x-whale-key"] || url.searchParams.get("key") || "").trim();
         const result = await whaleVault.getExitAlertForBuyer(buyerKey);
         return sendJson(res, result.ok ? 200 : result.status || 403, result);
       }
 
-      if (req.method === "POST" && url.pathname === "/api/whale-context/alerts/webhook") {
-        if (!enforceRateLimit("whale-context-webhook", 30, 5 * 60_000)) return;
+      if (req.method === "POST" && (url.pathname === "/api/quantwhile/alerts/webhook" || url.pathname === "/api/whale-context/alerts/webhook")) {
+        if (!enforceRateLimit("quantwhile-webhook", 30, 5 * 60_000)) return;
         const body = await readJsonBody(req);
-        const buyerKey = String(req.headers["x-whale-key"] || body?.whaleKey || "").trim();
+        const buyerKey = String(req.headers["x-quantwhile-key"] || req.headers["x-whale-key"] || body?.quantWhileKey || body?.whaleKey || "").trim();
         const result = await whaleVault.subscribeBuyerWebhook(buyerKey, body?.webhookUrl || "");
         return sendJson(res, result.ok ? 200 : result.status || 400, result);
       }
 
       // 5. Bonus Gift for Active Buyers: Fast Positioning Search Radar across Audited Whales
-      if (req.method === "GET" && url.pathname === "/api/whale-context/radar") {
-        if (!enforceRateLimit("whale-context-radar", 120, 5 * 60_000)) return;
-        const buyerKey = String(req.headers["x-whale-key"] || url.searchParams.get("key") || "").trim();
+      if (req.method === "GET" && (url.pathname === "/api/quantwhile/radar" || url.pathname === "/api/whale-context/radar")) {
+        if (!enforceRateLimit("quantwhile-radar", 120, 5 * 60_000)) return;
+        const buyerKey = String(req.headers["x-quantwhile-key"] || req.headers["x-whale-key"] || url.searchParams.get("key") || "").trim();
         const result = await whaleVault.searchBonusRadarForBuyer(buyerKey, {
           query: url.searchParams.get("q") || "",
           contextClass: url.searchParams.get("contextClass") || url.searchParams.get("class") || "",
@@ -850,8 +855,8 @@ export async function createProofMarketServer({
             quantgapFreePulse: `${baseUrl}/api/quantgap/pulse`,
             quantgapBlindGapRadar: `${baseUrl}/api/quantgap/gap-radar`,
             quantgapHallOfProof: `${baseUrl}/api/quantgap/hall-of-proof`,
-            whaleContextMuseum: `${baseUrl}/api/whale-context/museum`,
-            whaleContextWeeklyBrief: `${baseUrl}/api/whale-context/weekly-brief`,
+            quantWhileMuseum: `${baseUrl}/api/quantwhile/museum`,
+            quantWhileWeeklyBrief: `${baseUrl}/api/quantwhile/weekly-brief`,
             x402UsdcFulfillApi: `${baseUrl}/api/x402/fulfill`,
             erc8183EscrowPrepareApi: `${baseUrl}/api/escrow/prepare`,
             erc8183EscrowVerifyApi: `${baseUrl}/api/escrow/verify`,

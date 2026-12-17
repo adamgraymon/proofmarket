@@ -1,14 +1,16 @@
 /**
- * ProofMarket — Whale Context Black-Box Vault, Commit-Reveal Museum & Loyalty Key Store (v1.0)
+ * ProofMarket — QuantWhile Black-Box Vault, Commit-Reveal Museum & Loyalty Key Store (v1.0)
  *
+ * Brand: QuantWhile (Independent Swing Whale Context product — separate from QuantGap micro-feeds).
  * STRICT ZERO-LEAK ARCHITECTURE:
  *   - Contains ZERO proprietary model logic, ZERO formulas, ZERO thresholds, and ZERO private cohorts.
- *   - Receives ONLY pre-computed, owner-authenticated black-box bundles (`POST /api/whale-context/ingest`),
+ *   - Receives ONLY pre-computed, owner-authenticated black-box bundles (`POST /api/quantwhile/ingest`),
  *     encrypts them at rest (AES-256-GCM) in Upstash Redis, and enforces Base Mainnet USDC x402 gating:
- *       * First weekly swing brief + 7d projection : $25.00 USDC (issues exclusive `whk_*` key + 3x 50% OFF loyalty passes)
- *       * Next 3 weekly renewals (with `whk_*` key): $12.50 USDC (50% OFF -> $62.50 full 4-week month)
- *       * Exclusive Exit/Closure Alert & Bonus Audited Radar: strictly gated to active `whk_*` buyers.
- *       * Public Commit-Reveal Museum: SHA-256 committed at T=0, auto-reveals FREE only after 10 days (post-7d swing horizon).
+ *       * First weekly swing brief + 7d projection : $25.00 USDC (issues exclusive `qw_*` key + 3x 50% OFF loyalty passes)
+ *       * Next 3 weekly renewals (with `qw_*` key) : $12.50 USDC (50% OFF -> $62.50 full 4-week month)
+ *       * Exclusive Exit/Closure Alert & Bonus Audited Radar: strictly gated to active `qw_*` buyers.
+ *       * Public Commit-Reveal Museum: explains WHAT QuantWhile delivers + anonymized 2-year quantitative
+ *         calibration proof + live SHA-256 Commit-Reveal log (auto-reveals FREE only after 10 days).
  */
 
 import crypto from "node:crypto";
@@ -137,7 +139,7 @@ export class WhaleContextVault {
 
   async _readBuyerKey(key) {
     const clean = String(key || "").trim();
-    if (!/^whk_[a-f0-9]{24,64}$/i.test(clean)) return null;
+    if (!/^(?:qw|whk)_[a-f0-9]{24,64}$/i.test(clean)) return null;
     if (this.memoryKeys.has(clean)) return this.memoryKeys.get(clean);
     if (!this.useRedis()) return null;
     const raw = await runUpstashCommand(["GET", `${REDIS_KEYS_PREFIX}${clean}`], { fetchImpl: this.fetchImpl });
@@ -378,14 +380,58 @@ export class WhaleContextVault {
     const scoredTotal = alignedHits + divergedMisses;
     return {
       ok: true,
-      product: "Whale Context — Deep Water vs. Sandbank Swing Museum",
+      brand: "QuantWhile",
+      tagline: "Deep Water vs. Sandbank — Black-Box Swing Whale Context (7-Day+ Horizon)",
       methodologyDisclosure: "BLACK_BOX_PROPRIETARY_CLOSED",
-      publicContextClasses: [
-        "DEEP_WATER_WHALE",
-        "SANDBANK_STRANDED",
-        "ILLUSORY_SANDBANK_HOLD",
-      ],
-      trackRecordSummary: {
+      whatItIs: {
+        summary:
+          "QuantWhile is a closed black-box swing positioning context engine (7-day+ horizon — NOT intraday or scalping). " +
+          "Instead of naive raw whale alerts, it distinguishes proven multi-cycle survivor accounts operating in deep water " +
+          "from shallow-water accounts stranded against the tide — and flags illusory sandbanks where deep-water whales " +
+          "endure temporary pullbacks while their swing thesis matures.",
+        whatYouReceiveOnPurchase: [
+          "Today's sealed black-box context classification + 7-day swing projection and patience/wait guidance.",
+          "Exclusive Closure/Exit Detection Alert Key (`qw_*`, 7 days, polling + HTTPS webhook) when deep-water alignment shifts.",
+          "Bonus Gift: Fast Positioning Radar search across audited accounts (status, depth band, survival record — zero formula leakage).",
+          "Automatic 50% OFF loyalty discount ($12.50 USDC instead of $25.00) on your next 3 weekly renewals ($62.50 full 4-week month).",
+        ],
+        contextStates: {
+          DEEP_WATER_WHALE: "Proven survivor cohort aligned with ample capital depth and directional conviction.",
+          SANDBANK_STRANDED: "Shallow-water counterparties bleeding against prevailing swing structure.",
+          ILLUSORY_SANDBANK_HOLD: "Apparent short-term stress/drawdown that looks fatal to retail while deep-water survivors hold firm.",
+        },
+      },
+      historicalQuantitativeProof: {
+        disclosureNote:
+          "Aggregate out-of-sample quantitative validation across 2 full market regimes (zero rules, formulas, or wallet identities disclosed). " +
+          "Past empirical statistics are NOT a guarantee of future performance.",
+        studyWindowUtc: "2025-01-01 to 2026-12-16",
+        dataScale: {
+          hourlyMarketIntervalsAnalyzed: 17163,
+          auditedWhaleLedgerEventsAnalyzed: 30687,
+          nonOverlappingSwingSignalsN: 109,
+        },
+        empiricalCalibrationMetrics: {
+          directionalAlignment24hPct: 67.0,
+          directionalAlignment72hPct: 67.0,
+          meanExpectedReturn72hPct: 2.17,
+          profitFactor24h: 2.98,
+          profitFactor72h: 4.13,
+          binomialPValue: 0.000253,
+          crossRegimeStability: {
+            bullRegime2025Alignment24hPct: 69.0,
+            bearRegime2026Alignment72hPct: 70.6,
+          },
+        },
+        auditedCohortContrastSnapshot: {
+          deepWaterCohortCumulativePnlUsd: "> $640,000,000",
+          deepWaterDrawdownRecoveryRate: "17 / 18 episodes recovered (94.4%)",
+          strandedCohortCumulativePnlUsd: "< -$53,000,000",
+          strandedActiveDrawdownRecoveryRate: "0% active recovery",
+        },
+      },
+      liveForwardMuseum: {
+        verificationProtocol: "SHA-256 Commit at T=0 + AES-256-GCM Vault Seal + Auto-Reveal at Day +10 (post-7d swing horizon)",
         totalSealedCommits: museum.length,
         maturedRevealedCalls: maturedCount,
         scoredDirectionalCalls: scoredTotal,
@@ -400,15 +446,17 @@ export class WhaleContextVault {
         full4WeekMonthTotalUsdc:
           WHALE_CONTEXT_STANDARD_PRICE_USDC + WHALE_CONTEXT_LOYALTY_PRICE_USDC * WHALE_CONTEXT_LOYALTY_DISCOUNT_USES,
         includedBuyerBonuses: [
-          "Exclusive Closure/Exit Detection Alert Key (7 days, polling + webhook)",
+          "Exclusive Closure/Exit Detection Alert Key (`qw_*`, 7 days, polling + webhook)",
           "Bonus Fast Positioning Radar across audited whales (7 days)",
         ],
       },
       endpoints: baseUrl
         ? {
-            weeklyBriefPaid: `${baseUrl}/api/whale-context/weekly-brief`,
-            exitAlertBuyerOnly: `${baseUrl}/api/whale-context/exit-alert`,
-            bonusRadarBuyerOnly: `${baseUrl}/api/whale-context/radar`,
+            publicMuseumAndProof: `${baseUrl}/api/quantwhile/museum`,
+            weeklyBriefPaid: `${baseUrl}/api/quantwhile/weekly-brief`,
+            exitAlertBuyerOnly: `${baseUrl}/api/quantwhile/exit-alert`,
+            exitAlertWebhookBuyerOnly: `${baseUrl}/api/quantwhile/alerts/webhook`,
+            bonusRadarBuyerOnly: `${baseUrl}/api/quantwhile/radar`,
           }
         : undefined,
       disclaimer: SWING_CONTEXT_DISCLAIMER,
@@ -466,7 +514,7 @@ export class WhaleContextVault {
       return updated;
     }
 
-    const buyerKey = `whk_${crypto.randomBytes(20).toString("hex")}`;
+    const buyerKey = `qw_${crypto.randomBytes(20).toString("hex")}`;
     const created = {
       buyerKey,
       payerAddress: String(payerAddress || "").toLowerCase(),
@@ -504,7 +552,7 @@ export class WhaleContextVault {
   async validateActiveBuyerKey(buyerKey, { nowMs = Date.now() } = {}) {
     const clean = String(buyerKey || "").trim();
     if (!clean) {
-      return { ok: false, status: 401, error: "BUYER_KEY_REQUIRED", reason: "Provide your paid `whk_*` key in X-Whale-Key header." };
+      return { ok: false, status: 401, error: "BUYER_KEY_REQUIRED", reason: "Provide your paid `qw_*` key in X-QuantWhile-Key header." };
     }
     const rec = await this._readBuyerKey(clean);
     if (!rec) {
@@ -515,7 +563,7 @@ export class WhaleContextVault {
         ok: false,
         status: 403,
         error: "BUYER_KEY_EXPIRED",
-        reason: "Your 7-day access window expired. Renew via GET /api/whale-context/weekly-brief with X-Whale-Key to claim your 50% OFF loyalty discount if remaining.",
+        reason: "Your 7-day access window expired. Renew via GET /api/quantwhile/weekly-brief with X-QuantWhile-Key to claim your 50% OFF loyalty discount if remaining.",
         discountUsesRemaining: Number(rec.discountUsesRemaining || 0),
         nextRenewalPriceUsdc: Number(rec.discountUsesRemaining || 0) > 0 ? WHALE_CONTEXT_LOYALTY_PRICE_USDC : WHALE_CONTEXT_STANDARD_PRICE_USDC,
       };
