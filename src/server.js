@@ -604,16 +604,16 @@ export async function createProofMarketServer({
         const rawChallenge = buildStandardX402Challenge({
           resourceUrl: `${baseUrl}/api/quantwhile/weekly-brief`,
           productTitle: pricing.discountApplied
-            ? `QuantWhile Weekly Swing Context + 7d Projection (50% OFF Loyalty Renewal #${4 - pricing.discountUsesRemainingBeforePurchase})`
-            : "QuantWhile Weekly Swing Context + 7d Projection + Exclusive Exit Alert Key + Bonus Audited Radar (Includes 3x 50% OFF Renewals)",
+            ? `QuantWhile Crypto (BTC & ETH) Weekly Swing Context + 7d Projection (50% OFF Loyalty Renewal #${4 - pricing.discountUsesRemainingBeforePurchase})`
+            : "QuantWhile Crypto (BTC & ETH) Weekly Swing Context + 7d Projection + Exclusive Exit Alert Key + Bonus Audited Radar (Includes 3x 50% OFF Renewals)",
           productId: "quantwhile-swing-context-weekly",
           storeHandle: "quantwhile",
           unitPriceUsdc: pricing.priceUsdc,
           payTo: quantgapStore.payoutWalletUsdc,
           httpMethod: req.method,
           bazaarMeta: {
-            category: "quantwhile_swing_whale_context",
-            tags: ["quantwhile", "x402", "base", "usdc", "swing-context", "deep-water", "sandbank", "exit-alert"],
+            category: "quantwhile_crypto_btc_eth_swing_context",
+            tags: ["quantwhile", "crypto", "btc", "eth", "hyperliquid", "x402", "base", "usdc", "swing-context", "deep-water", "sandbank", "exit-alert"],
             outputSchema: {
               type: "object",
               properties: {
@@ -636,6 +636,8 @@ export async function createProofMarketServer({
           ...rawChallenge,
           accepts: [singleAccept],
           pricingSummary: {
+            marketCovered: "Crypto Perpetuals — BTC & ETH Lead (On-Chain Hyperliquid Mainnet)",
+            horizon: "SWING_7D_PLUS",
             dueNowUsdc: pricing.priceUsdc,
             tier: pricing.tier,
             loyaltyDiscountApplied: pricing.discountApplied,

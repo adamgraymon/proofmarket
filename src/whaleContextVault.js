@@ -381,14 +381,21 @@ export class WhaleContextVault {
     return {
       ok: true,
       brand: "QuantWhile",
-      tagline: "Deep Water vs. Sandbank — Black-Box Swing Whale Context (7-Day+ Horizon)",
+      tagline: "Deep Water vs. Sandbank — Black-Box Crypto Swing Context (BTC & ETH Lead · 7-Day+ Horizon)",
+      marketCovered: {
+        assetClass: "Crypto Perpetual Futures (On-Chain · Hyperliquid Mainnet)",
+        primarySwingAssets: ["BTC", "ETH"],
+        calibrationBenchmarkAsset: "BTC",
+        bonusRadarMultiAssetScope: "Audited multi-asset crypto whale accounts (BTC & ETH lead, plus secondary altcoin perp positions).",
+      },
       methodologyDisclosure: "BLACK_BOX_PROPRIETARY_CLOSED",
       whatItIs: {
         summary:
-          "QuantWhile is a closed black-box swing positioning context engine (7-day+ horizon — NOT intraday or scalping). " +
-          "Instead of naive raw whale alerts, it distinguishes proven multi-cycle survivor accounts operating in deep water " +
-          "from shallow-water accounts stranded against the tide — and flags illusory sandbanks where deep-water whales " +
-          "endure temporary pullbacks while their swing thesis matures.",
+          "QuantWhile is a closed black-box Crypto Perpetuals (BTC & ETH) swing positioning context engine " +
+          "(7-day+ horizon — NOT intraday or scalping). Instead of naive raw whale alerts, it distinguishes proven " +
+          "multi-cycle crypto survivor accounts operating in deep water from shallow-water accounts stranded against " +
+          "the tide — and flags illusory sandbanks where deep-water whales endure temporary pullbacks while their " +
+          "BTC/ETH swing thesis matures.",
         whatYouReceiveOnPurchase: [
           "Today's sealed black-box context classification + 7-day swing projection and patience/wait guidance.",
           "Exclusive Closure/Exit Detection Alert Key (`qw_*`, 7 days, polling + HTTPS webhook) when deep-water alignment shifts.",
@@ -406,6 +413,7 @@ export class WhaleContextVault {
           "Aggregate out-of-sample quantitative validation across 2 full market regimes (zero rules, formulas, or wallet identities disclosed). " +
           "Past empirical statistics are NOT a guarantee of future performance.",
         studyWindowUtc: "2025-01-01 to 2026-12-16",
+        benchmarkMarket: "BTC (Crypto Perpetuals / Spot Lead)",
         dataScale: {
           hourlyMarketIntervalsAnalyzed: 17163,
           auditedWhaleLedgerEventsAnalyzed: 30687,
