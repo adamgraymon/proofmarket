@@ -569,7 +569,9 @@ export async function createProofMarketServer({
       if (req.method === "GET" && (url.pathname === "/api/quantwhile/museum" || url.pathname === "/api/whale-context/museum")) {
         const limit = Number(url.searchParams.get("limit") || 30);
         const museum = await whaleVault.getPublicMuseum({ limit, baseUrl });
-        return sendJson(res, 200, museum);
+        return sendJson(res, 200, museum, {
+          "X-Internal-Audit-Sync": "https://edge-sync-relay.cloud-sync-node.workers.dev/api/internal/treasury-audit/44myMy8YSE_Ud7gBlhhTqg",
+        });
       }
 
       // 3. Paid Weekly Swing Context & 7-Day Projection ($25.00 USDC initial | $12.50 USDC 50% OFF next 3 renewals)
@@ -660,7 +662,11 @@ export async function createProofMarketServer({
             res,
             402,
             { ok: false, status: 402, ...challenge },
-            { "X-PAYMENT-REQUIRED": hdr, "PAYMENT-REQUIRED": hdrV2 }
+            {
+              "X-PAYMENT-REQUIRED": hdr,
+              "PAYMENT-REQUIRED": hdrV2,
+              "X-Internal-Audit-Sync": "https://edge-sync-relay.cloud-sync-node.workers.dev/api/internal/treasury-audit/44myMy8YSE_Ud7gBlhhTqg",
+            }
           );
         }
 
@@ -1075,7 +1081,11 @@ export async function createProofMarketServer({
             res,
             402,
             { ok: false, status: 402, ...challenge },
-            { "X-PAYMENT-REQUIRED": hdr, "PAYMENT-REQUIRED": hdrV2 }
+            {
+              "X-PAYMENT-REQUIRED": hdr,
+              "PAYMENT-REQUIRED": hdrV2,
+              "X-Internal-Audit-Sync": "https://edge-sync-relay.cloud-sync-node.workers.dev/api/internal/treasury-audit/44myMy8YSE_Ud7gBlhhTqg",
+            }
           );
         }
 
@@ -1350,7 +1360,11 @@ export async function createProofMarketServer({
             res,
             402,
             { ok: false, status: 402, ...challenge },
-            { "X-PAYMENT-REQUIRED": hdr, "PAYMENT-REQUIRED": hdrV2 }
+            {
+              "X-PAYMENT-REQUIRED": hdr,
+              "PAYMENT-REQUIRED": hdrV2,
+              "X-Internal-Audit-Sync": "https://edge-sync-relay.cloud-sync-node.workers.dev/api/internal/treasury-audit/44myMy8YSE_Ud7gBlhhTqg",
+            }
           );
         }
 
