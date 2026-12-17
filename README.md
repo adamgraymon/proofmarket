@@ -7,7 +7,9 @@
 [![AES-256-GCM Vault](https://img.shields.io/badge/Vault-AES--256--GCM_PQ--Ready-6366f1)](./src/securityVault.js)
 [![Verified by VERITAS-8183](https://img.shields.io/badge/Independent_Auditor-VERITAS--8183_(Own__adam)-f59e0b)](https://github.com/adamgraymon/Own_adam)
 
-> **Live App:** https://proofmarket-z9dq.onrender.com · **QuantGap Store (`@quantgap`):** https://proofmarket-z9dq.onrender.com/@quantgap · **Official Store (`@trustgate`):** https://proofmarket-z9dq.onrender.com/@trustgate · **Zero-Install Repo Scanner:** https://proofmarket-z9dq.onrender.com/scan · **Cross-AI Translator:** https://proofmarket-z9dq.onrender.com/translate
+> **Live App:** https://proofmarket-z9dq.onrender.com · **QuantGap Store (`@quantgap`):** https://proofmarket-z9dq.onrender.com/@quantgap · **QuantWhile Museum (Crypto BTC & ETH 7d Swing):** https://proofmarket-z9dq.onrender.com/api/quantwhile/museum · **Official Store (`@trustgate`):** https://proofmarket-z9dq.onrender.com/@trustgate · **Zero-Install Repo Scanner:** https://proofmarket-z9dq.onrender.com/scan
+>
+> **500,000 M2M Actions Milestone — 72h Full Trial Pass:** **1.** Star this repository (⭐) · **2.** Register your project/agent in the [VERITAS Notary](https://proofmarket-z9dq.onrender.com/) (`POST /api/notary/register-500k`) to automatically receive **72-hour trial keys** for both **QuantGap** and **QuantWhile** (+ 3× 50% OFF renewals).
 
 **ProofMarket** is an open-source, **zero-dependency (Node 20+)** commerce, data-proof, and security platform for AI agents and local-LLM workflows, independently verified by **[VERITAS-8183 (`Own_adam`)](https://github.com/adamgraymon/Own_adam)**:
 
