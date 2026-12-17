@@ -28,7 +28,70 @@ const REDIS_STATE_KEY = "proofmarket:whale-context:state:v1";
 const REDIS_MUSEUM_KEY = "proofmarket:whale-context:museum:v1";
 const REDIS_KEYS_PREFIX = "proofmarket:whale-context:key:v1:";
 const REDIS_WEBHOOKS_KEY = "proofmarket:whale-context:webhooks:v1";
+const REDIS_NOTARY_REGISTRY_KEY = "proofmarket:notary-500k:registry:v1";
 const MAX_MUSEUM_ENTRIES = 120;
+export const NOTARY_500K_TRIAL_HOURS = 72;
+export const NOTARY_500K_MAX_BRIEF_READS = 5;
+export const REQUIRED_STAR_REPOS = Object.freeze([
+  "adamgraymon/quantgap-signals",
+  "adamgraymon/proofmarket",
+  "adamgraymon/baitmesh",
+  "adamgraymon/own_adam",
+]);
+
+export async function verifyGithubRepoStar(githubUsername, { fetchImpl = fetch } = {}) {
+  const cleanUser = String(githubUsername || "").trim().replace(/^@/, "");
+  if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(cleanUser)) {
+    return { ok: false, status: 400, error: "INVALID_GITHUB_USERNAME", reason: "Provide a valid GitHub username." };
+  }
+  try {
+    const resp = await fetchImpl(
+      `https://api.github.com/users/${encodeURIComponent(cleanUser)}/starred?per_page=100&sort=created&direction=desc`,
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": "ProofMarket-Notary-500K/1.0",
+        },
+      }
+    );
+    if (resp.status === 404) {
+      return { ok: false, status: 404, error: "GITHUB_USER_NOT_FOUND", reason: `GitHub user '${cleanUser}' was not found.` };
+    }
+    if (!resp.ok) {
+      return {
+        ok: false,
+        status: 503,
+        error: "GITHUB_VERIFY_UNAVAILABLE",
+        reason: `GitHub star verification temporarily returned HTTP ${resp.status}. Retry in a moment.`,
+      };
+    }
+    const repos = await resp.json();
+    const starredNames = Array.isArray(repos) ? repos.map((r) => String(r?.full_name || "").toLowerCase()) : [];
+    const matched = REQUIRED_STAR_REPOS.find((target) => starredNames.includes(target));
+    if (!matched) {
+      return {
+        ok: false,
+        status: 403,
+        error: "GITHUB_STAR_REQUIRED",
+        reason: `User @${cleanUser} has not starred any eligible repository yet. Star https://github.com/adamgraymon/quantgap-signals (or proofmarket / baitmesh) and retry.`,
+        starRepos: [
+          "https://github.com/adamgraymon/quantgap-signals",
+          "https://github.com/adamgraymon/proofmarket",
+          "https://github.com/adamgraymon/baitmesh",
+        ],
+      };
+    }
+    return { ok: true, githubUsername: cleanUser, starredRepo: matched };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 503,
+      error: "GITHUB_VERIFY_NETWORK_ERROR",
+      reason: `Could not reach GitHub API to verify star: ${err?.message || "network error"}`,
+    };
+  }
+}
 
 export const SWING_CONTEXT_DISCLAIMER =
   "SWING CONTEXT ONLY (7-DAY+ HORIZON) — NOT intraday, NOT scalping, NOT financial advice. " +
@@ -84,6 +147,7 @@ export class WhaleContextVault {
     this.memoryMuseum = [];
     this.memoryKeys = new Map();
     this.memoryWebhooks = new Map(); // buyerKey -> webhookUrl
+    this.memoryNotaryRegistry = [];
   }
 
   useRedis() {
@@ -181,6 +245,181 @@ export class WhaleContextVault {
     if (!this.useRedis()) return;
     const obj = Object.fromEntries(this.memoryWebhooks.entries());
     await runUpstashCommand(["SET", REDIS_WEBHOOKS_KEY, JSON.stringify(obj)], { fetchImpl: this.fetchImpl });
+  }
+
+  async _readNotaryRegistry() {
+    if (this.memoryNotaryRegistry.length > 0 || !this.useRedis()) return this.memoryNotaryRegistry;
+    const raw = await runUpstashCommand(["GET", REDIS_NOTARY_REGISTRY_KEY], { fetchImpl: this.fetchImpl });
+    if (!raw) return this.memoryNotaryRegistry;
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) this.memoryNotaryRegistry = parsed;
+    } catch {
+      // ignore
+    }
+    return this.memoryNotaryRegistry;
+  }
+
+  async _writeNotaryRegistry(list) {
+    this.memoryNotaryRegistry = list.slice(0, 500);
+    if (!this.useRedis()) return;
+    await runUpstashCommand(
+      ["SET", REDIS_NOTARY_REGISTRY_KEY, JSON.stringify(this.memoryNotaryRegistry)],
+      { fetchImpl: this.fetchImpl }
+    );
+  }
+
+  /**
+   * 500K Milestone Notary Registration:
+   * Registers an agent/project/MCP server in the VERITAS/ProofMarket Notary Registry (1 claim per URL & IP)
+   * and mints a 72-hour QuantWhile Trial Key (with 3x 50% OFF $12.50 renewals pre-loaded!).
+   */
+  async registerNotaryMilestone({
+    projectName = "",
+    projectUrl = "",
+    githubUsername = "",
+    contactOrWallet = "",
+    clientIp = "unknown",
+    nowMs = Date.now(),
+    trialHours = NOTARY_500K_TRIAL_HOURS,
+    skipGithubStarCheck = false,
+  } = {}) {
+    const cleanName = String(projectName || "").trim().slice(0, 80);
+    const cleanUrl = String(projectUrl || "").trim().slice(0, 240);
+    const cleanGh = String(githubUsername || "").trim().replace(/^@/, "").toLowerCase().slice(0, 40);
+    const cleanContact = String(contactOrWallet || "").trim().slice(0, 120);
+
+    if (cleanName.length < 2) {
+      return { ok: false, status: 400, error: "INVALID_PROJECT_NAME", reason: "Provide a valid agent/project name (>= 2 chars)." };
+    }
+    if (!isSafeWebhookUrl(cleanUrl)) {
+      return {
+        ok: false,
+        status: 400,
+        error: "INVALID_PROJECT_URL",
+        reason: "Provide a valid public HTTPS URL for your MCP server, agent, GitHub repo, or site.",
+      };
+    }
+    if (!cleanGh) {
+      return {
+        ok: false,
+        status: 400,
+        error: "GITHUB_USERNAME_REQUIRED",
+        reason: "Two conditions are required: (1) Notary registration and (2) GitHub Star on adamgraymon/quantgap-signals, proofmarket, or baitmesh. Provide your githubUsername.",
+      };
+    }
+
+    let starredRepo = "verified-test-star";
+    if (!skipGithubStarCheck) {
+      const starCheck = await verifyGithubRepoStar(cleanGh, { fetchImpl: this.fetchImpl });
+      if (!starCheck.ok) return starCheck;
+      starredRepo = starCheck.starredRepo;
+    }
+
+    const normUrl = cleanUrl.toLowerCase().replace(/\/+$/, "");
+    const ipHash = crypto.createHash("sha256").update(String(clientIp || "unknown")).digest("hex").slice(0, 16);
+    const regList = await this._readNotaryRegistry();
+
+    if (
+      regList.some(
+        (r) =>
+          r.normUrl === normUrl ||
+          (r.githubUsername && r.githubUsername === cleanGh) ||
+          (ipHash !== "unknown" && r.ipHash === ipHash && nowMs - r.registeredAtMs < 7 * DAY_MS)
+      )
+    ) {
+      return {
+        ok: false,
+        status: 409,
+        error: "ALREADY_REGISTERED_FOR_500K_TRIAL",
+        reason: "This project URL, GitHub account, or network already claimed a 500K Milestone Notary pass.",
+      };
+    }
+
+    const notaryId = `notary_${crypto.randomBytes(6).toString("hex")}`;
+    const buyerKey = `qw_${crypto.randomBytes(20).toString("hex")}`;
+    const expiresAtMs = nowMs + trialHours * 3600 * 1000;
+
+    const keyRecord = {
+      buyerKey,
+      notaryId,
+      projectName: cleanName,
+      projectUrl: cleanUrl,
+      githubUsername: cleanGh,
+      starredRepo,
+      payerAddress: cleanContact,
+      isNotaryMilestoneTrial: true,
+      briefTrialReadsRemaining: NOTARY_500K_MAX_BRIEF_READS,
+      purchasesCount: 0,
+      discountUsesRemaining: WHALE_CONTEXT_LOYALTY_DISCOUNT_USES,
+      createdAtUtc: new Date(nowMs).toISOString(),
+      updatedAtUtc: new Date(nowMs).toISOString(),
+      alertAccessExpiresAtMs: expiresAtMs,
+      alertAccessExpiresAtUtc: new Date(expiresAtMs).toISOString(),
+    };
+    await this._writeBuyerKey(keyRecord);
+
+    const entry = {
+      notaryId,
+      projectName: cleanName,
+      projectUrl: cleanUrl,
+      normUrl,
+      githubUsername: cleanGh,
+      starredRepo,
+      ipHash,
+      registeredAtMs: nowMs,
+      registeredAtUtc: new Date(nowMs).toISOString(),
+      trialExpiresAtUtc: keyRecord.alertAccessExpiresAtUtc,
+    };
+    regList.unshift(entry);
+    await this._writeNotaryRegistry(regList);
+
+    return {
+      ok: true,
+      notaryId,
+      projectName: cleanName,
+      projectUrl: cleanUrl,
+      githubUsername: cleanGh,
+      starredRepo,
+      totalNotaryRegistrants: regList.length,
+      quantWhileKeyRecord: keyRecord,
+    };
+  }
+
+  async getNotaryMilestoneStats() {
+    const regList = await this._readNotaryRegistry();
+    return {
+      ok: true,
+      campaign: "500K_M2M_MILESTONE_NOTARY_PASS",
+      trialDurationHours: NOTARY_500K_TRIAL_HOURS,
+      totalRegisteredProjects: regList.length,
+      recentRegistrants: regList.slice(0, 10).map((r) => ({
+        notaryId: r.notaryId,
+        projectName: r.projectName,
+        registeredAtUtc: r.registeredAtUtc,
+      })),
+    };
+  }
+
+  /**
+   * Checks if a `qw_*` key has an active 72h Notary Milestone Trial for `/api/quantwhile/weekly-brief`.
+   */
+  async consumeNotaryTrialBriefAccess(buyerKey, { nowMs = Date.now() } = {}) {
+    const rec = await this._readBuyerKey(buyerKey);
+    if (!rec || !rec.isNotaryMilestoneTrial) return { ok: false, reason: "NOT_A_NOTARY_TRIAL" };
+    if (nowMs > Number(rec.alertAccessExpiresAtMs || 0)) {
+      return { ok: false, reason: "NOTARY_TRIAL_EXPIRED", keyRecord: rec };
+    }
+    if (Number(rec.briefTrialReadsRemaining || 0) <= 0) {
+      return { ok: false, reason: "NOTARY_TRIAL_READS_EXHAUSTED", keyRecord: rec };
+    }
+    const updated = {
+      ...rec,
+      briefTrialReadsRemaining: Number(rec.briefTrialReadsRemaining) - 1,
+      updatedAtUtc: new Date(nowMs).toISOString(),
+    };
+    await this._writeBuyerKey(updated);
+    return { ok: true, keyRecord: updated };
   }
 
   /**

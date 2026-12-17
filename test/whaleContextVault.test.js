@@ -251,3 +251,96 @@ test("HTTP integration & Zero-IP-Leak audit: /api/quantwhile routes serve 402 ($
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Notary Registration -> mints 72h QuantGap & QuantWhile keys", async () => {
+  const fakeFetch = async (url) => {
+    if (String(url).includes("/users/nostaruser/starred")) {
+      return { ok: true, status: 200, json: async () => [{ full_name: "somebody/other-repo" }] };
+    }
+    if (String(url).includes("/users/realbuilder/starred")) {
+      return { ok: true, status: 200, json: async () => [{ full_name: "adamgraymon/quantgap-signals" }] };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const { server, engine } = await createProofMarketServer({ port: 0, ephemeralMemoryOnly: true, fetchImpl: fakeFetch });
+  const testOwnerKey = "pm_test_owner_key_notary500k";
+  engine.stores.set("quantgap", {
+    handle: "quantgap",
+    payoutWalletUsdc: "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4",
+    ownerKeyHash: hashStoreOwnerKey(testOwnerKey),
+    products: [],
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    await fetch(`${base}/api/quantwhile/ingest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-store-owner-key": testOwnerKey },
+      body: JSON.stringify(makeSampleBundle()),
+    });
+
+    // 1. User WITHOUT GitHub star -> 403 GITHUB_STAR_REQUIRED
+    const noStar = await fetch(`${base}/api/notary/register-500k`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectName: "NoStarBot",
+        projectUrl: "https://nostar.example.com",
+        githubUsername: "nostaruser",
+      }),
+    });
+    assert.equal(noStar.status, 403);
+    const noStarJson = await noStar.json();
+    assert.equal(noStarJson.error, "GITHUB_STAR_REQUIRED");
+
+    // 2. Verified Star + Notary Registration -> 201 Created with BOTH keys!
+    const okClaim = await fetch(`${base}/api/notary/register-500k`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectName: "AlphaAgent",
+        projectUrl: "https://alphaagent.example.com",
+        githubUsername: "realbuilder",
+      }),
+    });
+    assert.equal(okClaim.status, 201);
+    const claimJson = await okClaim.json();
+    assert.equal(claimJson.conditionsVerified.githubStarVerified, true);
+    assert.equal(claimJson.conditionsVerified.starredRepo, "adamgraymon/quantgap-signals");
+    assert.match(claimJson.quantGapTrialPass.accessPassKey, /^pm_pass_[a-f0-9]{48}$/);
+    assert.match(claimJson.quantWhileTrialKey.quantWhileKey, /^qw_[a-f0-9]{40}$/);
+    assert.equal(claimJson.quantWhileTrialKey.postTrialRenewalPriceUsdc, 12.5);
+
+    // 3. Duplicate claim blocked (409)
+    const dupClaim = await fetch(`${base}/api/notary/register-500k`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectName: "AlphaAgent2",
+        projectUrl: "https://alphaagent2.example.com",
+        githubUsername: "realbuilder",
+      }),
+    });
+    assert.equal(dupClaim.status, 409);
+
+    // 4. Minted qw_* key unlocks QuantWhile weekly-brief (200), exit-alert (200) & radar (200)
+    const qwKey = claimJson.quantWhileTrialKey.quantWhileKey;
+    const brief = await fetch(`${base}/api/quantwhile/weekly-brief`, { headers: { "X-QuantWhile-Key": qwKey } });
+    assert.equal(brief.status, 200);
+    const briefJson = await brief.json();
+    assert.equal(briefJson.settlementMode, "NOTARY_500K_TRIAL_72H");
+    assert.equal(briefJson.weeklyBrief.primaryContext, "ILLUSORY_SANDBANK_HOLD");
+
+    const radar = await fetch(`${base}/api/quantwhile/radar?q=SANDBANK`, { headers: { "X-QuantWhile-Key": qwKey } });
+    assert.equal(radar.status, 200);
+    const radarJson = await radar.json();
+    assert.equal(radarJson.matchedCount, 1);
+
+    // 5. Anonymous request WITHOUT key STILL gets 402 ($25.00 USDC) -> Coinbase Bazaar untouched!
+    const anon = await fetch(`${base}/api/quantwhile/weekly-brief`);
+    assert.equal(anon.status, 402);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

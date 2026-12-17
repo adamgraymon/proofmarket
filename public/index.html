@@ -755,8 +755,28 @@
 
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
               <a class="btn btn-sm btn-primary" href="/api/quantwhile/weekly-brief" target="_blank" rel="noopener">Unlock Weekly Swing Brief ($25 · 402 x402)</a>
+              <button class="btn btn-sm" style="background:var(--amber-dim);border-color:var(--amber-border);color:var(--amber);" onclick="toggleNotary500kBox()">★ 500K Milestone: Register Notary + Star = 72h Free Keys</button>
               <a class="btn btn-sm btn-ghost" href="/api/quantwhile/museum" target="_blank" rel="noopener">Inspect Full Museum JSON</a>
               <button class="btn btn-sm btn-escrow" onclick="toggleQuantWhileBuyerTools()">Buyer Key Portal (Exit Alert + Bonus Radar)</button>
+            </div>
+
+            <div id="notary500kClaimBox" style="display:none;background:var(--surface-2);border:1px solid var(--amber-border);border-radius:6px;padding:12px;">
+              <div style="font-size:12.5px;font-weight:700;color:var(--amber);margin-bottom:6px;">500,000 M2M Actions Milestone — Unlock 72h Full Access (QuantGap + QuantWhile)</div>
+              <div class="dim" style="margin-bottom:8px;line-height:1.5;">
+                Two quick conditions (no free lunches — verified live):
+                <b>(1)</b> Star <a href="https://github.com/adamgraymon/quantgap-signals" target="_blank" rel="noopener">quantgap-signals</a>, <a href="https://github.com/adamgraymon/proofmarket" target="_blank" rel="noopener">proofmarket</a>, or <a href="https://github.com/adamgraymon/baitmesh" target="_blank" rel="noopener">baitmesh</a> on GitHub.
+                <b>(2)</b> Register your project/agent in the VERITAS Notary below to mint your <b>72h trial keys</b> (plus 3× 50% OFF $12.50 renewals).
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:8px;">
+                <input id="n500Project" class="input" placeholder="Project / Agent Name" style="padding:6px 10px;font-size:12px;" />
+                <input id="n500Url" class="input mono" placeholder="https://your-agent-or-repo" style="padding:6px 10px;font-size:12px;" />
+                <input id="n500Github" class="input mono" placeholder="GitHub Username (starred)" style="padding:6px 10px;font-size:12px;" />
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
+                <button class="btn btn-sm btn-primary" onclick="submitNotary500kClaim()">Verify Star &amp; Mint 72h Keys</button>
+                <span class="dim mono">1 claim per project / GitHub user</span>
+              </div>
+              <pre id="n500Output" class="mono dim" style="white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;background:var(--surface-deep);padding:8px;border-radius:4px;border:1px solid var(--border);">Fill the 3 fields above and click Verify to receive your pm_pass_* (QuantGap) and qw_* (QuantWhile) keys.</pre>
             </div>
 
             <div id="quantwhileBuyerTools" style="display:none;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:6px;padding:12px;">
@@ -784,6 +804,36 @@
       const el = document.getElementById("quantwhileBuyerTools");
       if (!el) return;
       el.style.display = el.style.display === "none" ? "block" : "none";
+    }
+
+    function toggleNotary500kBox() {
+      const el = document.getElementById("notary500kClaimBox");
+      if (!el) return;
+      el.style.display = el.style.display === "none" ? "block" : "none";
+    }
+
+    async function submitNotary500kClaim() {
+      const projectName = (document.getElementById("n500Project")?.value || "").trim();
+      const projectUrl = (document.getElementById("n500Url")?.value || "").trim();
+      const githubUsername = (document.getElementById("n500Github")?.value || "").trim();
+      const out = document.getElementById("n500Output");
+      if (!out) return;
+      out.textContent = "Verifying GitHub star & registering in VERITAS Notary...";
+      try {
+        const resp = await fetch("/api/notary/register-500k", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectName, projectUrl, githubUsername }),
+        });
+        const json = await resp.json();
+        out.textContent = JSON.stringify(json, null, 2);
+        if (json.ok && json.quantWhileTrialKey?.quantWhileKey) {
+          const ki = document.getElementById("qwKeyInput");
+          if (ki) ki.value = json.quantWhileTrialKey.quantWhileKey;
+        }
+      } catch (e) {
+        out.textContent = `Request failed: ${e.message}`;
+      }
     }
 
     async function runQuantWhileBuyerCheck(mode) {

@@ -1056,6 +1056,54 @@ export class X402FulfillmentLedger {
     };
   }
 
+  /**
+   * Mints a time-limited 72-hour Notary Milestone Trial pass (`pm_pass_*`) for verified registrants.
+   * Leaves HTTP 402 paywalls 100% active for automated x402 buyers while rewarding Notary signups.
+   */
+  async issueNotaryTrialPass({
+    storeHandle = "quantgap",
+    notaryId = "notary_500k",
+    creditMicroUsdc = 250_000,
+    ttlHours = 72,
+    nowMs = Date.now(),
+  } = {}) {
+    const rawPassKey = `pm_pass_${crypto.randomBytes(24).toString("hex")}`;
+    const keyHash = hashSecretSha256(rawPassKey);
+    const cleanCredit = Math.max(5000, Math.round(Number(creditMicroUsdc) || 250_000));
+    const passRecord = {
+      keyHash,
+      storeHandle: String(storeHandle).toLowerCase(),
+      tier: "NOTARY_500K_TRIAL_72H",
+      maxCalls: Math.floor(cleanCredit / 5000),
+      remainingCalls: Math.floor(cleanCredit / 5000),
+      issuedUnitMicroUsdc: 5000,
+      totalCreditMicroUsdc: cleanCredit,
+      balanceMicroUsdc: cleanCredit,
+      issuedAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(nowMs + ttlHours * 3600 * 1000).toISOString(),
+      sourceTxHash: `notary:${notaryId}`,
+      paidUsdc: 0,
+    };
+    this.passes.set(keyHash, passRecord);
+    if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
+      const encrypted = encryptVaultPayload(passRecord);
+      await runUpstashCommand(["HSET", REDIS_PASSES_KEY, keyHash, JSON.stringify(encrypted)], {
+        fetchImpl: this.fetchImpl,
+      });
+    }
+    return {
+      accessPassKey: rawPassKey,
+      tier: passRecord.tier,
+      storeHandle: passRecord.storeHandle,
+      balanceMicroUsdc: passRecord.balanceMicroUsdc,
+      creditUsdEquivalent: Number((cleanCredit / 1e6).toFixed(2)),
+      maxMicroCalls005: Math.floor(cleanCredit / 5000),
+      maxFullSnapshots05: Math.floor(cleanCredit / 50_000),
+      expiresAt: passRecord.expiresAt,
+      headerName: "X-API-Key",
+    };
+  }
+
   async _loadPassRecord(keyHash) {
     if (this.passes.has(keyHash)) return this.passes.get(keyHash);
     if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {

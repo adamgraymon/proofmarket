@@ -589,6 +589,41 @@ export async function createProofMarketServer({
           body?.whaleKey ||
           ""
         ).trim();
+
+        // Allow active 72h Notary Milestone Trial keys (registered in VERITAS/ProofMarket Notary)
+        if (existingBuyerKey) {
+          const trialCheck = await whaleVault.consumeNotaryTrialBriefAccess(existingBuyerKey);
+          if (trialCheck.ok) {
+            const deliverable = await whaleVault.getPaidWeeklyBriefDeliverable();
+            const k = trialCheck.keyRecord;
+            return sendJson(res, 200, {
+              ok: true,
+              priceUsdc: 0,
+              settlementMode: "NOTARY_500K_TRIAL_72H",
+              exclusiveBuyerKey: {
+                quantWhileKey: k.buyerKey,
+                notaryId: k.notaryId,
+                headerName: "X-QuantWhile-Key",
+                trialExpiresAtUtc: k.alertAccessExpiresAtUtc,
+                trialBriefReadsRemaining: k.briefTrialReadsRemaining,
+                loyalty50PctOffRemaining: k.discountUsesRemaining,
+                nextRenewalAfterTrialUsdc: 12.5,
+              },
+              ...(deliverable.ok
+                ? {
+                    callId: deliverable.callId,
+                    commitSha256: deliverable.commitSha256,
+                    generatedAtUtc: deliverable.generatedAtUtc,
+                    weeklyBrief: deliverable.weeklyBrief,
+                    exitAlertSnapshot: deliverable.exitAlertSnapshot,
+                    bonusRadarAuditedCount: deliverable.bonusRadarPreviewCount,
+                    disclaimer: deliverable.disclaimer,
+                  }
+                : { vaultNotice: "Notary trial key active; latest weekly snapshot is syncing." }),
+            });
+          }
+        }
+
         const pricing = await whaleVault.resolveCheckoutPrice(existingBuyerKey);
 
         const rawXPayment = String(req.headers["x-payment"] || req.headers["payment-signature"] || "").trim();
@@ -841,6 +876,70 @@ export async function createProofMarketServer({
           side: url.searchParams.get("side") || "",
         });
         return sendJson(res, result.ok ? 200 : result.status || 403, result);
+      }
+
+      // 6. 500K Milestone Notary Registration Gate -> Mints 72h Trial Keys for BOTH QuantGap & QuantWhile
+      if (req.method === "GET" && (url.pathname === "/api/notary/500k-status" || url.pathname === "/api/milestone-500k/status")) {
+        const stats = await whaleVault.getNotaryMilestoneStats();
+        return sendJson(res, 200, stats);
+      }
+
+      if (req.method === "POST" && (url.pathname === "/api/notary/register-500k" || url.pathname === "/api/milestone-500k/claim")) {
+        if (!enforceRateLimit("notary-500k-claim", 10, 15 * 60_000)) return;
+        const body = await readJsonBody(req);
+        const clientIp = extractClientIp(req);
+        const reg = await whaleVault.registerNotaryMilestone({
+          projectName: body?.projectName || body?.agentName || "",
+          projectUrl: body?.projectUrl || body?.serverUrl || body?.repoUrl || "",
+          githubUsername: body?.githubUsername || body?.github || "",
+          contactOrWallet: body?.contactOrWallet || body?.wallet || body?.email || "",
+          clientIp,
+        });
+        if (!reg.ok) {
+          return sendJson(res, reg.status || 400, reg);
+        }
+        const quantGapPass = await x402Ledger.issueNotaryTrialPass({
+          storeHandle: "quantgap",
+          notaryId: reg.notaryId,
+          creditMicroUsdc: 250_000,
+          ttlHours: 72,
+        });
+        const qw = reg.quantWhileKeyRecord;
+        return sendJson(res, 201, {
+          ok: true,
+          milestone: "500K_M2M_ACTIONS_NOTARY_PASS",
+          conditionsVerified: {
+            notaryRegistered: true,
+            githubStarVerified: true,
+            githubUsername: reg.githubUsername,
+            starredRepo: reg.starredRepo,
+          },
+          notaryRegistration: {
+            notaryId: reg.notaryId,
+            projectName: reg.projectName,
+            projectUrl: reg.projectUrl,
+            totalNotaryRegistrants: reg.totalNotaryRegistrants,
+          },
+          trialWindowHours: 72,
+          quantGapTrialPass: quantGapPass,
+          quantWhileTrialKey: {
+            quantWhileKey: qw.buyerKey,
+            headerName: "X-QuantWhile-Key",
+            trialExpiresAtUtc: qw.alertAccessExpiresAtUtc,
+            trialBriefReadsIncluded: qw.briefTrialReadsRemaining,
+            postTrialLoyalty50PctOffRenewals: qw.discountUsesRemaining,
+            postTrialRenewalPriceUsdc: 12.5,
+            unlockedEndpoints: {
+              weeklyBrief: `${baseUrl}/api/quantwhile/weekly-brief`,
+              exitAlert: `${baseUrl}/api/quantwhile/exit-alert`,
+              bonusRadar: `${baseUrl}/api/quantwhile/radar`,
+            },
+          },
+          veritasOwnAdamFreeTools: {
+            mcpEndpoint: `${veritasBaseUrl}/mcp`,
+            freeTools: ["check_mcp_server_trust", "review_agent_skill_free", "discover_verified_stores"],
+          },
+        });
       }
 
       if (req.method === "GET" && (url.pathname === "/.well-known/agent.json" || url.pathname === "/.well-known/agent-card.json")) {
