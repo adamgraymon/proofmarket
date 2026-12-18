@@ -896,7 +896,7 @@ export class ProofMarketStoreEngine {
         storeTools.unshift({
           name: "audit_my_mcp_stack_free",
           description:
-            "[FREE up to 3 MCPs · Stack Doctor & Lethal Trifecta Detector] Audits the operator's installed MCP servers (pass redacted mcpServers config or list of npm/PyPI/GitHub/URL MCP servers — NEVER send raw API keys). Resolves packages to GitHub repos, scans pre-download, detects unpinned npx/uvx rug-pull risks, dangerous mounts, and Simon Willison's Lethal Trifecta, returning 🔴 DANGER / 🟡 REVIEW / 🟢 CLEAN verdicts.",
+            "[FREE up to 15 MCPs · Stack Doctor & Lethal Trifecta Detector] Audits the operator's installed MCP servers (pass redacted mcpServers config or list of npm/PyPI/GitHub/URL MCP servers — NEVER send raw API keys). Resolves packages to GitHub repos, scans pre-download, detects unpinned npx/uvx rug-pull risks, dangerous mounts, and Simon Willison's Lethal Trifecta, returning DANGER / REVIEW / CLEAN verdicts.",
           inputSchema: {
             type: "object",
             properties: {

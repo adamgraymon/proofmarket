@@ -224,9 +224,18 @@ test("MCP Stack Doctor (/audit-stack, POST /api/audit-mcp-config & MCP tool) + L
     assert.equal(report.ok, true);
     assert.equal(report.overallStatus, "DANGER");
     assert.equal(report.counts.totalDetectedInConfig, 4);
-    assert.equal(report.counts.auditedCount, 3);
-    assert.equal(report.counts.truncatedByFreeLimit, true);
+    assert.equal(report.counts.auditedCount, 4);
+    assert.equal(report.counts.truncatedByFreeLimit, false);
     assert.equal(report.lethalTrifecta.detected, true);
+    assert.match(report.badgeSvgUrl, /\/api\/badge\/mcp-stack\.svg\?status=DANGER&count=4$/);
+
+    // Verify dynamic SVG badge endpoint (zero XSS, clean SVG)
+    const badgeRes = await fetch(`${base}/api/badge/mcp-stack.svg?status=CLEAN&count=4`);
+    assert.equal(badgeRes.status, 200);
+    assert.match(badgeRes.headers.get("content-type") || "", /image\/svg\+xml/i);
+    const badgeSvg = await badgeRes.text();
+    assert.match(badgeSvg, /MCP Stack Doctor/);
+    assert.match(badgeSvg, /CLEAN \(4 MCPs\)/);
 
     const byName = Object.fromEntries(report.servers.map((s) => [s.serverName, s]));
     assert.equal(byName.veritas_remote.status, "CLEAN");

@@ -18,8 +18,8 @@
 import crypto from "node:crypto";
 import { parseGitHubRepoUrl, scanPublicRepoOrExtensionUrl } from "./repoScanner.js";
 
-export const FREE_STACK_MAX_SERVERS = 3;
-export const DEEP_STACK_MAX_SERVERS = 25;
+export const FREE_STACK_MAX_SERVERS = 15;
+export const DEEP_STACK_MAX_SERVERS = 30;
 
 const SECRET_KEY_RE = /(?:key|token|secret|password|passwd|auth|credential|cookie|private|mnemonic|seed)/i;
 const SECRET_VALUE_RE = /^(?:sk-[a-zA-Z0-9_-]{12,}|ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{10,}|AIza[0-9A-Za-z_-]{25,}|AKIA[0-9A-Z]{16}|eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,})/;
@@ -502,7 +502,7 @@ export async function auditMcpStack({
     },
     servers: results,
     upgradeNotice: truncated
-      ? `Free tier audited ${results.length} of ${totalDetected} MCP servers. Unlock full stack audit (up to ${DEEP_STACK_MAX_SERVERS} servers + 45-file deep scan) with a free 72h Notary Pass at /notary (X-API-Key: pm_pass_*) or $0.50 USDC x402.`
+      ? `Free web tier audited ${results.length} of ${totalDetected} MCP servers. For larger team/CI stacks (up to ${DEEP_STACK_MAX_SERVERS} servers + 45-file deep scan), pass an API key via X-API-Key.`
       : null,
   };
 

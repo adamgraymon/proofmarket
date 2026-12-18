@@ -964,6 +964,36 @@ export async function createProofMarketServer({
         return sendJson(res, 200, envelope);
       }
 
+      if (req.method === "GET" && url.pathname === "/api/badge/mcp-stack.svg") {
+        const rawStatus = String(url.searchParams.get("status") || "CLEAN").trim().toUpperCase();
+        const status = rawStatus === "DANGER" ? "DANGER" : rawStatus === "REVIEW" ? "REVIEW" : "CLEAN";
+        const countNum = Math.max(1, Math.min(99, Math.floor(Number(url.searchParams.get("count") || 1)) || 1));
+        const rightText = status === "CLEAN" ? `CLEAN (${countNum} MCPs)` : status === "REVIEW" ? `REVIEW (${countNum} MCPs)` : `ACTION NEEDED (${countNum})`;
+        const rightColor = status === "CLEAN" ? "#10b981" : status === "REVIEW" ? "#f59e0b" : "#ef4444";
+        const leftWidth = 118;
+        const rightWidth = Math.max(96, rightText.length * 7 + 16);
+        const totalWidth = leftWidth + rightWidth;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="20" role="img" aria-label="MCP Stack: ${rightText}">
+  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-opacity=".12"/></linearGradient>
+  <clipPath id="r"><rect width="${totalWidth}" height="20" rx="3" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="${leftWidth}" height="20" fill="#1e293b"/>
+    <rect x="${leftWidth}" width="${rightWidth}" height="20" fill="${rightColor}"/>
+    <rect width="${totalWidth}" height="20" fill="url(#s)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="11">
+    <text x="${Math.round(leftWidth / 2)}" y="14">MCP Stack Doctor</text>
+    <text x="${leftWidth + Math.round(rightWidth / 2)}" y="14" font-weight="bold">${rightText}</text>
+  </g>
+</svg>`;
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+        });
+        return res.end(svg);
+      }
+
       if (req.method === "POST" && (url.pathname === "/api/audit-mcp-config" || url.pathname === "/api/stack-doctor")) {
         if (!enforceRateLimit("audit-mcp-config", 20, 5 * 60_000)) return;
         metrics.record("repoScansCount", { isOperatorTest });
@@ -1000,7 +1030,8 @@ export async function createProofMarketServer({
         }
         return sendJson(res, 200, {
           ...report,
-          tierMode: deepMode ? "FULL_STACK_DEEP_AUDIT" : "FREE_3_MCP_DOCTOR",
+          tierMode: deepMode ? "FULL_STACK_DEEP_AUDIT" : "FREE_15_MCP_DOCTOR",
+          badgeSvgUrl: `${baseUrl}/api/badge/mcp-stack.svg?status=${encodeURIComponent(report.overallStatus)}&count=${encodeURIComponent(report.counts.auditedCount)}`,
           ...(passInfo ? { accessPassStatus: passInfo } : {}),
         });
       }

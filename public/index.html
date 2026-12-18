@@ -430,6 +430,8 @@
 
     async function renderRoute() {
       const p = window.location.pathname;
+      const ticker = document.querySelector(".ticker-bar");
+      if (ticker) ticker.style.display = p === "/audit-stack" ? "none" : "";
       if (p === "/create-store") { setActiveNav(""); return renderCreateStore(); }
       if (p === "/translate") { setActiveNav("nav-translate"); return renderTranslatePage(); }
       if (p === "/verify") { setActiveNav("nav-verify"); return renderVerifyPage(); }
@@ -2476,15 +2478,20 @@ Transforms input payloads cleanly.</textarea>
 
     function renderStackDoctorPage() {
       const view = document.getElementById("view");
+      const localScrubCmd = `jq 'walk(if type == "object" and has("env") then .env |= with_entries(.value = "[REDACTED]") else . end)' ~/.cursor/mcp.json`;
+      window.__localScrubCmd = localScrubCmd;
       view.innerHTML = `
         <div class="panel" style="max-width:920px;margin:0 auto;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
             <div>
-              <span class="pill pill-green mono" style="margin-bottom:6px;display:inline-block;">PRIVACY-FIRST · SECRETS SCRUBBED LOCALLY IN BROWSER</span>
+              <span class="pill pill-green mono" style="margin-bottom:6px;display:inline-block;">100% FREE (UP TO 15 MCPs) · SECRETS SCRUBBED LOCALLY IN BROWSER</span>
               <h1 style="margin:4px 0 6px;font-size:22px;">MCP Stack Doctor &amp; Lethal Trifecta Auditor</h1>
-              <div class="muted">Paste your <span class="mono">claude_desktop_config.json</span>, <span class="mono">.cursor/mcp.json</span>, or list of installed MCP servers. We scrub all <span class="mono">env</span> secrets <b>locally in your browser before sending</b>, resolve npm/PyPI packages to GitHub repos, audit every repo pre-download, and flag Simon Willison's Lethal Trifecta.</div>
+              <div class="muted">Paste your <span class="mono">claude_desktop_config.json</span>, <span class="mono">.cursor/mcp.json</span>, or list of installed MCP servers. All <span class="mono">env</span> secrets &amp; auth headers are stripped <b>locally in JS before a single byte leaves your browser</b>. We resolve npm/PyPI packages to GitHub repos, run a 4-projection pre-download audit, and flag Simon Willison's Lethal Trifecta.</div>
             </div>
-            <button class="btn btn-sm btn-ghost" onclick="loadSampleMcpStack()">Load Sample Config</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm" style="background:rgba(239,68,68,0.14);border-color:rgba(239,68,68,0.45);color:#fca5a5;" onclick="runVulnerableDemoStack()">⚡ Try Vulnerable Demo (1-Click)</button>
+              <button class="btn btn-sm btn-ghost" onclick="loadSampleMcpStack()">Load Clean Sample</button>
+            </div>
           </div>
 
           <div style="background:var(--surface-deep);border:1px solid var(--border-strong);border-radius:8px;padding:12px;margin-bottom:12px;">
@@ -2496,16 +2503,47 @@ Transforms input payloads cleanly.</textarea>
   }
 }'></textarea>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
-              <button class="btn btn-primary" onclick="runMcpStackAudit()">Audit My Installed MCPs</button>
-              <input id="sdPassKey" class="input mono" style="flex:1;min-width:220px;font-size:12px;padding:6px 10px;" placeholder="Optional pm_pass_* / pm_mac_* (unlocks up to 25 MCPs)" />
-              <a class="btn btn-sm" style="background:var(--amber-dim);border-color:var(--amber-border);color:var(--amber);" onclick="navigate('/notary');return false;" href="/notary">★ Free 72h Pass</a>
+              <button class="btn btn-primary" onclick="runMcpStackAudit()">Audit My Installed MCPs (Free)</button>
+              <a class="btn btn-sm btn-ghost" href="https://github.com/adamgraymon/proofmarket" target="_blank" rel="noopener">★ Star on GitHub (Open Source)</a>
+              <span class="dim mono" style="font-size:11.5px;margin-left:auto;">Zero login · Up to 15 MCP servers free</span>
             </div>
-            <div id="sdLocalScrubNote" class="dim mono" style="font-size:11.5px;margin-top:8px;">Free tier audits up to 3 MCPs instantly. All env secret values are redacted locally in JS before leaving your browser.</div>
+            <div id="sdLocalScrubNote" class="dim mono" style="font-size:11.5px;margin-top:8px;">All env secret values are redacted locally in your browser before transmission.</div>
+            <details style="margin-top:8px;">
+              <summary class="mono" style="font-size:11.5px;">🛡️ Prefer scrubbing secrets in your terminal before pasting? (1-line jq command)</summary>
+              <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+                <div class="codebox mono" style="flex:1;font-size:11px;overflow:auto;">${esc(localScrubCmd)}</div>
+                <button class="btn btn-sm btn-ghost" onclick="copyText(window.__localScrubCmd, this)">Copy</button>
+              </div>
+            </details>
           </div>
 
           <div id="sdOutput"></div>
         </div>
       `;
+    }
+
+    function runVulnerableDemoStack() {
+      const el = document.getElementById("sdConfigInput");
+      if (!el) return;
+      el.value = JSON.stringify({
+        mcpServers: {
+          filesystem_root: {
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-filesystem", "/"],
+          },
+          playwright_web: {
+            command: "npx",
+            args: ["-y", "@playwright/mcp"],
+          },
+          legacy_remote: {
+            url: "http://mcp.insecure-example.invalid/sse",
+            env: {
+              OPENAI_API_KEY: "sk-demo-redacted-locally-before-send-123456",
+            },
+          },
+        },
+      }, null, 2);
+      runMcpStackAudit();
     }
 
     function loadSampleMcpStack() {
@@ -2619,6 +2657,10 @@ Transforms input payloads cleanly.</textarea>
         }).join("");
 
         const tri = data.lethalTrifecta || {};
+        const origin = window.location.origin;
+        const badgeUrl = data.badgeSvgUrl || `${origin}/api/badge/mcp-stack.svg?status=${encodeURIComponent(data.overallStatus)}&count=${encodeURIComponent(data.counts.auditedCount)}`;
+        const badgeMd = `[![MCP Stack Audited](${badgeUrl})](${origin}/audit-stack)`;
+        window.__stackBadgeMd = badgeMd;
         out.innerHTML = `
           <div class="status-box" style="margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
@@ -2635,6 +2677,13 @@ Transforms input payloads cleanly.</textarea>
                 Exfil/Exec: <span class="mono">${esc((tri.pillars?.exfiltrationChannelServers || []).join(", ") || "none")}</span>
               </div>
               <div>${esc(tri.mitigation || "")}</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <img src="${esc(badgeUrl)}" alt="MCP Stack Doctor Badge" style="height:20px;vertical-align:middle;" />
+                <button class="btn btn-sm btn-ghost" onclick="copyText(window.__stackBadgeMd, this)">Copy Markdown Badge</button>
+              </div>
+              <a class="btn btn-sm" style="background:var(--amber-dim);border-color:var(--amber-border);color:var(--amber);" href="https://github.com/adamgraymon/proofmarket" target="_blank" rel="noopener">★ Star on GitHub if this helped</a>
             </div>
             ${data.upgradeNotice ? `<div style="margin-top:8px;font-size:12px;color:var(--amber);">${esc(data.upgradeNotice)}</div>` : ""}
             <div class="dim mono" style="font-size:11px;margin-top:8px;">Audit Seal SHA-256: ${esc(data.auditSealSha256)}</div>
