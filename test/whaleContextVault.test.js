@@ -252,11 +252,8 @@ test("HTTP integration & Zero-IP-Leak audit: /api/quantwhile routes serve 402 ($
   }
 });
 
-test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Notary Registration -> mints 72h QuantGap & QuantWhile keys", async () => {
+test("500K Milestone Notary Gate: 1-step Notary Registration (optional GitHub Star bonus 20/day) -> mints 72h QuantGap & QuantWhile keys", async () => {
   const fakeFetch = async (url) => {
-    if (String(url).includes("/users/nostaruser/starred")) {
-      return { ok: true, status: 200, json: async () => [{ full_name: "somebody/other-repo" }] };
-    }
     if (String(url).includes("/users/realbuilder/starred")) {
       return { ok: true, status: 200, json: async () => [{ full_name: "adamgraymon/quantgap-signals" }] };
     }
@@ -280,24 +277,25 @@ test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Nota
       body: JSON.stringify(makeSampleBundle()),
     });
 
-    // 1. User WITHOUT GitHub star -> 403 GITHUB_STAR_REQUIRED
-    const noStar = await fetch(`${base}/api/notary/register-500k`, {
+    // 1. Frictionless 1-step Notary registration (NO GitHub username required!) -> 201 Created (15/day cap)
+    const okNoGh = await fetch(`${base}/api/notary/register-500k`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.10" },
       body: JSON.stringify({
-        projectName: "NoStarBot",
-        projectUrl: "https://nostar.example.com",
-        githubUsername: "nostaruser",
+        projectName: "FastAgent",
+        projectUrl: "https://fastagent.example.com",
       }),
     });
-    assert.equal(noStar.status, 403);
-    const noStarJson = await noStar.json();
-    assert.equal(noStarJson.error, "GITHUB_STAR_REQUIRED");
+    assert.equal(okNoGh.status, 201);
+    const noGhJson = await okNoGh.json();
+    assert.equal(noGhJson.conditionsVerified.notaryRegistered, true);
+    assert.equal(noGhJson.conditionsVerified.githubStarBonusVerified, false);
+    assert.equal(noGhJson.quantGapTrialPass.maxCallsPerDay, 15);
 
-    // 2. Verified Star + Notary Registration -> 201 Created with BOTH keys!
+    // 2. Notary registration WITH optional GitHub Star -> 201 Created + 20/day supporter bonus!
     const okClaim = await fetch(`${base}/api/notary/register-500k`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.20" },
       body: JSON.stringify({
         projectName: "AlphaAgent",
         projectUrl: "https://alphaagent.example.com",
@@ -306,8 +304,9 @@ test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Nota
     });
     assert.equal(okClaim.status, 201);
     const claimJson = await okClaim.json();
-    assert.equal(claimJson.conditionsVerified.githubStarVerified, true);
+    assert.equal(claimJson.conditionsVerified.githubStarBonusVerified, true);
     assert.equal(claimJson.conditionsVerified.starredRepo, "adamgraymon/quantgap-signals");
+    assert.equal(claimJson.quantGapTrialPass.maxCallsPerDay, 20);
     assert.match(claimJson.quantGapTrialPass.accessPassKey, /^pm_pass_[a-f0-9]{48}$/);
     assert.match(claimJson.quantWhileTrialKey.quantWhileKey, /^qw_[a-f0-9]{40}$/);
     assert.equal(claimJson.quantWhileTrialKey.postTrialRenewalPriceUsdc, 12.5);
@@ -315,7 +314,7 @@ test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Nota
     // 3. Duplicate claim blocked (409)
     const dupClaim = await fetch(`${base}/api/notary/register-500k`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.30" },
       body: JSON.stringify({
         projectName: "AlphaAgent2",
         projectUrl: "https://alphaagent2.example.com",
@@ -343,9 +342,8 @@ test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Nota
     const radarJson = await radar.json();
     assert.equal(radarJson.matchedCount, 1);
 
-    // 5. QuantGap trial pass enforces max 15 calls/day (16th call same day -> 429)
-    assert.equal(claimJson.quantGapTrialPass.maxCallsPerDay, 15);
-    const qgPassKey = claimJson.quantGapTrialPass.accessPassKey;
+    // 5. QuantGap standard Notary pass enforces max 15 calls/day (16th call same day -> 429)
+    const qgPassKey = noGhJson.quantGapTrialPass.accessPassKey;
     for (let i = 0; i < 15; i++) {
       const c = await x402Ledger.consumeAccessPass(qgPassKey, "quantgap", { costMicroUsdc: 5000 });
       assert.equal(c.ok, true);

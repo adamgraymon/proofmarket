@@ -901,7 +901,8 @@ export async function createProofMarketServer({
         const quantGapPass = await x402Ledger.issueNotaryTrialPass({
           storeHandle: "quantgap",
           notaryId: reg.notaryId,
-          creditMicroUsdc: 225_000,
+          creditMicroUsdc: reg.githubStarVerified ? 300_000 : 225_000,
+          maxCallsPerDay: reg.githubStarVerified ? 20 : 15,
           ttlHours: 72,
         });
         const qw = reg.quantWhileKeyRecord;
@@ -910,7 +911,7 @@ export async function createProofMarketServer({
           milestone: "500K_M2M_ACTIONS_NOTARY_PASS",
           conditionsVerified: {
             notaryRegistered: true,
-            githubStarVerified: true,
+            githubStarBonusVerified: Boolean(reg.githubStarVerified),
             githubUsername: reg.githubUsername,
             starredRepo: reg.starredRepo,
           },

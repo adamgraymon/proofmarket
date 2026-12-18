@@ -300,20 +300,20 @@ export class WhaleContextVault {
         reason: "Provide a valid public HTTPS URL for your MCP server, agent, GitHub repo, or site.",
       };
     }
-    if (!cleanGh) {
-      return {
-        ok: false,
-        status: 400,
-        error: "GITHUB_USERNAME_REQUIRED",
-        reason: "Two conditions are required: (1) Notary registration and (2) GitHub Star on adamgraymon/quantgap-signals, proofmarket, or baitmesh. Provide your githubUsername.",
-      };
-    }
 
-    let starredRepo = "verified-test-star";
-    if (!skipGithubStarCheck) {
+    // Condition #1 (Required): Notary Registration (projectName + public HTTPS projectUrl).
+    // Optional Supporter Bonus: if githubUsername is provided, verify live Star for extra daily quota (20/day vs 15/day).
+    let starredRepo = null;
+    let githubStarVerified = false;
+    if (cleanGh && !skipGithubStarCheck) {
       const starCheck = await verifyGithubRepoStar(cleanGh, { fetchImpl: this.fetchImpl });
-      if (!starCheck.ok) return starCheck;
-      starredRepo = starCheck.starredRepo;
+      if (starCheck.ok) {
+        starredRepo = starCheck.starredRepo;
+        githubStarVerified = true;
+      }
+    } else if (cleanGh && skipGithubStarCheck) {
+      starredRepo = "verified-test-star";
+      githubStarVerified = true;
     }
 
     const normUrl = cleanUrl.toLowerCase().replace(/\/+$/, "");
@@ -324,7 +324,7 @@ export class WhaleContextVault {
       regList.some(
         (r) =>
           r.normUrl === normUrl ||
-          (r.githubUsername && r.githubUsername === cleanGh) ||
+          (cleanGh && r.githubUsername && r.githubUsername === cleanGh) ||
           (ipHash !== "unknown" && r.ipHash === ipHash && nowMs - r.registeredAtMs < 7 * DAY_MS)
       )
     ) {
@@ -345,8 +345,9 @@ export class WhaleContextVault {
       notaryId,
       projectName: cleanName,
       projectUrl: cleanUrl,
-      githubUsername: cleanGh,
+      githubUsername: cleanGh || null,
       starredRepo,
+      githubStarVerified,
       payerAddress: cleanContact,
       isNotaryMilestoneTrial: true,
       briefTrialReadsRemaining: NOTARY_500K_MAX_BRIEF_READS,
@@ -364,8 +365,9 @@ export class WhaleContextVault {
       projectName: cleanName,
       projectUrl: cleanUrl,
       normUrl,
-      githubUsername: cleanGh,
+      githubUsername: cleanGh || null,
       starredRepo,
+      githubStarVerified,
       ipHash,
       registeredAtMs: nowMs,
       registeredAtUtc: new Date(nowMs).toISOString(),
@@ -379,8 +381,9 @@ export class WhaleContextVault {
       notaryId,
       projectName: cleanName,
       projectUrl: cleanUrl,
-      githubUsername: cleanGh,
+      githubUsername: cleanGh || null,
       starredRepo,
+      githubStarVerified,
       totalNotaryRegistrants: regList.length,
       quantWhileKeyRecord: keyRecord,
     };

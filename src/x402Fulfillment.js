@@ -1063,20 +1063,21 @@ export class X402FulfillmentLedger {
   async issueNotaryTrialPass({
     storeHandle = "quantgap",
     notaryId = "notary_500k",
-    creditMicroUsdc = 250_000,
+    creditMicroUsdc = 225_000,
+    maxCallsPerDay = 15,
     ttlHours = 72,
     nowMs = Date.now(),
   } = {}) {
     const rawPassKey = `pm_pass_${crypto.randomBytes(24).toString("hex")}`;
     const keyHash = hashSecretSha256(rawPassKey);
-    const cleanCredit = Math.max(5000, Math.round(Number(creditMicroUsdc) || 250_000));
+    const cleanCredit = Math.max(5000, Math.round(Number(creditMicroUsdc) || 225_000));
     const passRecord = {
       keyHash,
       storeHandle: String(storeHandle).toLowerCase(),
       tier: "NOTARY_500K_TRIAL_72H",
       maxCalls: Math.floor(cleanCredit / 5000),
       remainingCalls: Math.floor(cleanCredit / 5000),
-      maxCallsPerDay: 15,
+      maxCallsPerDay: Math.max(1, Number(maxCallsPerDay) || 15),
       dailyUsageDateUtc: new Date(nowMs).toISOString().slice(0, 10),
       dailyUsageCount: 0,
       issuedUnitMicroUsdc: 5000,
