@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createProofMarketServer } from "../src/server.js";
 import {
   attenuateAccessPass,
+  verifyAgentCardRfc8785Jws,
   verifyFinOpsStatementOffline,
 } from "../src/macaroonFinops.js";
 
@@ -262,6 +263,24 @@ test("MCP Stack Doctor (/audit-stack, POST /api/audit-mcp-config & MCP tool) + L
     const callJson = await callRes.json();
     assert.equal(callJson.result.structuredContent.ok, true);
     assert.equal(callJson.result.structuredContent.overallStatus, "CLEAN");
+
+    // 4. A2A Agent Card RFC 8785 JWS Signature + /.well-known/jwks.json + no "$402 USDC" ambiguity
+    const [cardRes, jwksRes] = await Promise.all([
+      fetch(`${base}/.well-known/agent.json`),
+      fetch(`${base}/.well-known/jwks.json`),
+    ]);
+    assert.equal(cardRes.status, 200);
+    assert.equal(jwksRes.status, 200);
+    const cardJson = await cardRes.json();
+    const jwksJson = await jwksRes.json();
+    assert.equal(verifyAgentCardRfc8785Jws(cardJson, jwksJson).ok, true);
+    assert.equal(cardJson.pricing.startingPriceUsdc, 0.005);
+    assert.equal(/x402\s+USDC/i.test(JSON.stringify(cardJson)), false);
+
+    // Tampered card fails JWS verification
+    const badCard = structuredClone(cardJson);
+    badCard.name = "EvilSpoof";
+    assert.equal(verifyAgentCardRfc8785Jws(badCard, jwksJson).ok, false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

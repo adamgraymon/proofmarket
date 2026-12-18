@@ -506,3 +506,92 @@ export function formatFinOpsStatementCsv(signedEnvelope) {
   }
   return `${lines.join("\n")}\n`;
 }
+
+// ---------------------------------------------------------------------------
+// A2A Agent Card RFC 8785 (JCS) + RFC 7515 JWS (EdDSA / Ed25519) & JWKS
+// ---------------------------------------------------------------------------
+
+export function getAgentCardJwks(seedSecret = "") {
+  const kp = getOrCreateFinOpsSigningKeyPair(seedSecret);
+  const pubJwk = kp.publicKey.export({ format: "jwk" });
+  return {
+    keys: [
+      {
+        kty: pubJwk.kty || "OKP",
+        crv: pubJwk.crv || "Ed25519",
+        x: pubJwk.x,
+        use: "sig",
+        alg: "EdDSA",
+        kid: kp.keyId,
+      },
+    ],
+  };
+}
+
+/**
+ * Signs an A2A Agent Card according to A2A v0.3/v1.0 RFC 8785 JCS + JWS (EdDSA).
+ * Excludes any existing `signatures` field, canonicalizes via RFC 8785 JCS,
+ * and signs `<base64url(protected)>.<base64url(jcsPayload)>` using Ed25519.
+ */
+export function signAgentCardRfc8785Jws(cardObj, { baseUrl = "", seedSecret = "" } = {}) {
+  const kp = getOrCreateFinOpsSigningKeyPair(seedSecret);
+  const cleanCard = { ...(cardObj || {}) };
+  delete cleanCard.signatures;
+
+  const jcsCanonical = canonicalJson(cleanCard);
+  const protectedHeader = {
+    alg: "EdDSA",
+    kid: kp.keyId,
+    typ: "JOSE",
+    ...(baseUrl ? { jku: `${String(baseUrl).replace(/\/+$/, "")}/.well-known/jwks.json` } : {}),
+  };
+  const protectedB64 = Buffer.from(canonicalJson(protectedHeader), "utf8").toString("base64url");
+  const payloadB64 = Buffer.from(jcsCanonical, "utf8").toString("base64url");
+  const signingInput = `${protectedB64}.${payloadB64}`;
+  const sigB64 = crypto.sign(null, Buffer.from(signingInput, "utf8"), kp.privateKey).toString("base64url");
+
+  return {
+    ...cleanCard,
+    signatures: [
+      {
+        protected: protectedB64,
+        signature: sigB64,
+        header: {
+          alg: "EdDSA",
+          kid: kp.keyId,
+          canonicalization: "RFC8785",
+          jku: protectedHeader.jku || null,
+        },
+      },
+    ],
+  };
+}
+
+export function verifyAgentCardRfc8785Jws(signedCard, jwksDoc) {
+  try {
+    const sigEntry = Array.isArray(signedCard?.signatures) ? signedCard.signatures[0] : null;
+    if (!sigEntry?.protected || !sigEntry?.signature) {
+      return { ok: false, error: "MISSING_JWS_SIGNATURE" };
+    }
+    const header = JSON.parse(Buffer.from(sigEntry.protected, "base64url").toString("utf8"));
+    const keys = Array.isArray(jwksDoc?.keys) ? jwksDoc.keys : [];
+    const jwk = keys.find((k) => k.kid === header.kid) || keys[0];
+    if (!jwk) return { ok: false, error: "JWK_NOT_FOUND" };
+
+    const cleanCard = { ...signedCard };
+    delete cleanCard.signatures;
+    const payloadB64 = Buffer.from(canonicalJson(cleanCard), "utf8").toString("base64url");
+    const signingInput = `${sigEntry.protected}.${payloadB64}`;
+    const pubKey = crypto.createPublicKey({ key: jwk, format: "jwk" });
+    const valid = crypto.verify(
+      null,
+      Buffer.from(signingInput, "utf8"),
+      pubKey,
+      Buffer.from(sigEntry.signature, "base64url")
+    );
+    return { ok: Boolean(valid), kid: header.kid, alg: header.alg };
+  } catch (err) {
+    return { ok: false, error: err?.message || "JWS_VERIFY_FAILED" };
+  }
+}
+

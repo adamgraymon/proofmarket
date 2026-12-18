@@ -53,6 +53,8 @@ import { WhaleContextVault } from "./whaleContextVault.js";
 import {
   buildSignedFinOpsStatement,
   formatFinOpsStatementCsv,
+  getAgentCardJwks,
+  signAgentCardRfc8785Jws,
 } from "./macaroonFinops.js";
 import {
   DEEP_STACK_MAX_SERVERS,
@@ -1070,18 +1072,31 @@ export async function createProofMarketServer({
         });
       }
 
+      if (req.method === "GET" && url.pathname === "/.well-known/jwks.json") {
+        const jwks = getAgentCardJwks(process.env.PROOFMARKET_VAULT_KEY || process.env.UPSTASH_REDIS_REST_TOKEN || "");
+        return sendJson(res, 200, jwks);
+      }
+
       if (req.method === "GET" && (url.pathname === "/.well-known/agent.json" || url.pathname === "/.well-known/agent-card.json")) {
-        return sendJson(res, 200, {
+        const card = {
           protocolVersion: "0.3.0",
           name: "ProofMarket",
           version: "0.9.0",
           description:
-            "AI-First Customizable Agent Stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), Local AI Extensions Catalog, Cross-AI Tool/Skill Translator, and Zero-Install GitHub Repo Scanner — Verified by VERITAS-8183.",
+            "AI-First Customizable Agent Stores (/@trustgate & /@quantgap 4-Ocean Blind Gap Radar + Commit-Reveal Hall of Proof), MCP Stack Doctor & Lethal Trifecta Auditor, Multi-Angle Anamorphic Pre-Download Repo Scanner, and Cross-AI Tool/Skill Translator — Verified by VERITAS-8183. Micro-payments start at $0.005 USDC on Base Mainnet.",
           url: `${baseUrl}/s/trustgate/a2a`,
           verifiedBy: "VERITAS-8183",
           independentAuditorUrl: veritasBaseUrl,
+          pricing: {
+            currency: "USDC",
+            startingPriceUsdc: 0.005,
+            freeEndpointsAvailable: true,
+            settlementProtocol: "x402",
+            network: "eip155:8453",
+          },
           endpoints: {
             storefront: `${baseUrl}/`,
+            jwks: `${baseUrl}/.well-known/jwks.json`,
             zeroInstallScanner: `${baseUrl}/scan?url=https://github.com/owner/repo`,
             scanRepoApi: `${baseUrl}/api/scan-repo`,
             deepMonorepoScanApi: `${baseUrl}/api/scan-repo/deep`,
@@ -1113,8 +1128,14 @@ export async function createProofMarketServer({
             {
               id: "scan_repo_before_downloading",
               name: "Zero-Install GitHub Repo & AI Extension Pre-Download Scanner",
-              description: "Scans public GitHub ML/AI/MCP repos for postinstall trojans, unsafe torch.load/pickle, HuggingFace trust_remote_code, credentials, and binary checkpoints.",
-              tags: ["security", "ml-security", "github", "quarantine"],
+              description: "Scans public GitHub ML/AI/MCP repos across 4 multi-angle projections (single-file, shadow comment/SVG stream, cross-file CLAUDE.md/SKILL.md graph, sleeper triggers & XZ test blobs) with zero install.",
+              tags: ["security", "ml-security", "github", "quarantine", "anamorphic"],
+            },
+            {
+              id: "audit_installed_mcp_stack",
+              name: "MCP Stack Doctor & Lethal Trifecta Auditor",
+              description: "Audits claude_desktop_config.json / .cursor/mcp.json configs, resolves npm/PyPI packages to GitHub repos, checks unpinned npx/uvx rug-pull risk, and detects Simon Willison's Lethal Trifecta.",
+              tags: ["mcp", "security", "lethal-trifecta", "claude-desktop", "cursor"],
             },
             {
               id: "translate_tools_across_ais",
@@ -1130,12 +1151,17 @@ export async function createProofMarketServer({
             },
             {
               id: "discover_verified_ai_stores",
-              name: "Discover Customizable AI Stores (MCP + A2A + x402)",
-              description: "Lists opt-in commercial AI stores with per-store MCP/A2A endpoints, frozen SHA-256 anti-drift, and 91%/9% transparent x402 USDC settlement.",
-              tags: ["marketplace", "mcp", "a2a", "x402"],
+              name: "Discover Customizable AI Stores (MCP + A2A + Base Mainnet Micro-Payments)",
+              description: "Lists opt-in commercial AI stores with per-store MCP/A2A endpoints, frozen SHA-256 anti-drift, 91%/9% creator split, and Base Mainnet micro-payments starting at $0.005 USDC.",
+              tags: ["marketplace", "mcp", "a2a", "x402", "usdc"],
             },
           ],
+        };
+        const signedCard = signAgentCardRfc8785Jws(card, {
+          baseUrl,
+          seedSecret: process.env.PROOFMARKET_VAULT_KEY || process.env.UPSTASH_REDIS_REST_TOKEN || "",
         });
+        return sendJson(res, 200, signedCard);
       }
 
       if (req.method === "GET" && url.pathname === "/api/quantgap/sample-unlocked") {
@@ -2834,12 +2860,16 @@ export async function createProofMarketServer({
         return sendJson(res, 200, resp);
       }
 
-      // Per-store A2A Agent Card: GET /s/:handle/.well-known/agent.json
+      // Per-store A2A Agent Card (RFC 8785 JWS signed): GET /s/:handle/.well-known/agent.json
       const storeCardMatch = url.pathname.match(/^\/s\/([^/]+)\/\.well-known\/agent\.json$/);
       if (req.method === "GET" && storeCardMatch) {
         const store = engine.getStore(decodeURIComponent(storeCardMatch[1]), baseUrl);
         if (!store) return sendJson(res, 404, { ok: false, error: "STORE_NOT_FOUND" });
-        return sendJson(res, 200, engine.buildStoreAgentCard(store, baseUrl));
+        const signed = signAgentCardRfc8785Jws(engine.buildStoreAgentCard(store, baseUrl), {
+          baseUrl,
+          seedSecret: process.env.PROOFMARKET_VAULT_KEY || process.env.UPSTASH_REDIS_REST_TOKEN || "",
+        });
+        return sendJson(res, 200, signed);
       }
 
       // SPA routes: /, /@:handle, /create-store, /verify, /translate, /notary, /audit-stack

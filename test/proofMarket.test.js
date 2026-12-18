@@ -154,7 +154,7 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
   const agentCard = await fetch(`${base}/.well-known/agent.json`).then((r) => r.json());
   assert.equal(agentCard.name, "ProofMarket");
   assert.equal(agentCard.protocolVersion, "0.3.0");
-  assert.equal(agentCard.skills.length, 4);
+  assert.equal(agentCard.skills.length, 5);
 
   const sitemap = await fetch(`${base}/sitemap.xml`).then((r) => r.text());
   assert.ok(sitemap.includes("<lastmod>") && sitemap.includes("/@trustgate") && sitemap.includes("/translate"));
