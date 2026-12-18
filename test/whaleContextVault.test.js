@@ -252,12 +252,13 @@ test("HTTP integration & Zero-IP-Leak audit: /api/quantwhile routes serve 402 ($
   }
 });
 
-test("500K Milestone Notary Gate: 1-step Notary Registration (optional GitHub Star bonus 20/day) -> mints 72h QuantGap & QuantWhile keys", async () => {
+test("500K Milestone Notary Gate: Notary-only -> QuantGap/Deep (15/day); Notary + GitHub Star -> unlocks QuantWhile VIP", async () => {
   const fakeFetch = async (url) => {
-    if (String(url).includes("/users/realbuilder/starred")) {
+    const u = String(url);
+    if (u.includes("/users/realbuilder/starred") || u.includes("/users/upgrader/starred")) {
       return { ok: true, status: 200, json: async () => [{ full_name: "adamgraymon/quantgap-signals" }] };
     }
-    return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => [{ full_name: "torvalds/linux" }] };
   };
 
   const { server, engine, x402Ledger } = await createProofMarketServer({ port: 0, ephemeralMemoryOnly: true, fetchImpl: fakeFetch });
@@ -277,7 +278,7 @@ test("500K Milestone Notary Gate: 1-step Notary Registration (optional GitHub St
       body: JSON.stringify(makeSampleBundle()),
     });
 
-    // 1. Frictionless 1-step Notary registration (NO GitHub username required!) -> 201 Created (15/day cap)
+    // 1. Tier 1: Notary-only (NO GitHub username) -> 201 Created: QuantGap/Deep (15/day), NO QuantWhile!
     const okNoGh = await fetch(`${base}/api/notary/register-500k`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.10" },
@@ -288,11 +289,43 @@ test("500K Milestone Notary Gate: 1-step Notary Registration (optional GitHub St
     });
     assert.equal(okNoGh.status, 201);
     const noGhJson = await okNoGh.json();
+    assert.equal(noGhJson.tierUnlocked, "TIER_1_NOTARY_QUANTGAP_ONLY");
     assert.equal(noGhJson.conditionsVerified.notaryRegistered, true);
-    assert.equal(noGhJson.conditionsVerified.githubStarBonusVerified, false);
+    assert.equal(noGhJson.conditionsVerified.githubStarVerified, false);
     assert.equal(noGhJson.quantGapTrialPass.maxCallsPerDay, 15);
+    assert.equal(noGhJson.quantWhileTrialKey, null);
 
-    // 2. Notary registration WITH optional GitHub Star -> 201 Created + 20/day supporter bonus!
+    // 2. Passing unstarred GitHub user -> 403 GITHUB_STAR_REQUIRED_FOR_QUANTWHILE
+    const unstarred = await fetch(`${base}/api/notary/register-500k`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.15" },
+      body: JSON.stringify({
+        projectName: "FreeriderAgent",
+        projectUrl: "https://freerider.example.com",
+        githubUsername: "nostarguy",
+      }),
+    });
+    assert.equal(unstarred.status, 403);
+    const unstarredJson = await unstarred.json();
+    assert.equal(unstarredJson.error, "GITHUB_STAR_REQUIRED_FOR_QUANTWHILE");
+
+    // 3. Tier 1 -> Tier 2 Upgrade: FastAgent stars repo later and adds githubUsername -> 200 OK unlocks QuantWhile!
+    const upgraded = await fetch(`${base}/api/notary/register-500k`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.10" },
+      body: JSON.stringify({
+        projectName: "FastAgent",
+        projectUrl: "https://fastagent.example.com",
+        githubUsername: "upgrader",
+      }),
+    });
+    assert.equal(upgraded.status, 200);
+    const upgJson = await upgraded.json();
+    assert.equal(upgJson.tierUnlocked, "TIER_2_NOTARY_AND_QUANTWHILE_VIP");
+    assert.equal(upgJson.quantGapTrialPass, null);
+    assert.match(upgJson.quantWhileTrialKey.quantWhileKey, /^qw_[a-f0-9]{40}$/);
+
+    // 4. Tier 2 Direct: Notary + verified GitHub Star -> 201 Created unlocks BOTH QuantGap (15/day) AND QuantWhile!
     const okClaim = await fetch(`${base}/api/notary/register-500k`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.20" },
@@ -304,14 +337,15 @@ test("500K Milestone Notary Gate: 1-step Notary Registration (optional GitHub St
     });
     assert.equal(okClaim.status, 201);
     const claimJson = await okClaim.json();
-    assert.equal(claimJson.conditionsVerified.githubStarBonusVerified, true);
+    assert.equal(claimJson.tierUnlocked, "TIER_2_NOTARY_AND_QUANTWHILE_VIP");
+    assert.equal(claimJson.conditionsVerified.githubStarVerified, true);
     assert.equal(claimJson.conditionsVerified.starredRepo, "adamgraymon/quantgap-signals");
-    assert.equal(claimJson.quantGapTrialPass.maxCallsPerDay, 20);
+    assert.equal(claimJson.quantGapTrialPass.maxCallsPerDay, 15);
     assert.match(claimJson.quantGapTrialPass.accessPassKey, /^pm_pass_[a-f0-9]{48}$/);
     assert.match(claimJson.quantWhileTrialKey.quantWhileKey, /^qw_[a-f0-9]{40}$/);
     assert.equal(claimJson.quantWhileTrialKey.postTrialRenewalPriceUsdc, 12.5);
 
-    // 3. Duplicate claim blocked (409)
+    // 5. Duplicate claim blocked (409)
     const dupClaim = await fetch(`${base}/api/notary/register-500k`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.30" },
@@ -323,7 +357,7 @@ test("500K Milestone Notary Gate: 1-step Notary Registration (optional GitHub St
     });
     assert.equal(dupClaim.status, 409);
 
-    // 4. Minted qw_* key unlocks QuantWhile weekly-brief ONCE (200), then 2nd call hits 402 at $12.50 (50% OFF!)
+    // 6. Minted qw_* key unlocks QuantWhile weekly-brief ONCE (200), then 2nd call hits 402 at $12.50 (50% OFF!)
     const qwKey = claimJson.quantWhileTrialKey.quantWhileKey;
     const brief = await fetch(`${base}/api/quantwhile/weekly-brief`, { headers: { "X-QuantWhile-Key": qwKey } });
     assert.equal(brief.status, 200);
@@ -342,7 +376,7 @@ test("500K Milestone Notary Gate: 1-step Notary Registration (optional GitHub St
     const radarJson = await radar.json();
     assert.equal(radarJson.matchedCount, 1);
 
-    // 5. QuantGap standard Notary pass enforces max 15 calls/day (16th call same day -> 429)
+    // 7. QuantGap Notary pass enforces max 15 calls/day (16th call same day -> 429)
     const qgPassKey = noGhJson.quantGapTrialPass.accessPassKey;
     for (let i = 0; i < 15; i++) {
       const c = await x402Ledger.consumeAccessPass(qgPassKey, "quantgap", { costMicroUsdc: 5000 });
@@ -353,7 +387,7 @@ test("500K Milestone Notary Gate: 1-step Notary Registration (optional GitHub St
     assert.equal(call16.status, 429);
     assert.equal(call16.error, "ACCESS_PASS_DAILY_LIMIT_REACHED");
 
-    // 6. Anonymous request WITHOUT key STILL gets 402 ($25.00 USDC) -> Coinbase Bazaar untouched!
+    // 8. Anonymous request WITHOUT key STILL gets 402 ($25.00 USDC) -> Coinbase Bazaar untouched!
     const anon = await fetch(`${base}/api/quantwhile/weekly-brief`);
     assert.equal(anon.status, 402);
   } finally {

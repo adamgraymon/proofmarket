@@ -898,20 +898,23 @@ export async function createProofMarketServer({
         if (!reg.ok) {
           return sendJson(res, reg.status || 400, reg);
         }
-        const quantGapPass = await x402Ledger.issueNotaryTrialPass({
-          storeHandle: "quantgap",
-          notaryId: reg.notaryId,
-          creditMicroUsdc: reg.githubStarVerified ? 300_000 : 225_000,
-          maxCallsPerDay: reg.githubStarVerified ? 20 : 15,
-          ttlHours: 72,
-        });
+        const quantGapPass = reg.upgradedToQuantWhile
+          ? null
+          : await x402Ledger.issueNotaryTrialPass({
+              storeHandle: "quantgap",
+              notaryId: reg.notaryId,
+              creditMicroUsdc: 225_000,
+              maxCallsPerDay: 15,
+              ttlHours: 72,
+            });
         const qw = reg.quantWhileKeyRecord;
-        return sendJson(res, 201, {
+        return sendJson(res, reg.upgradedToQuantWhile ? 200 : 201, {
           ok: true,
           milestone: "500K_M2M_ACTIONS_NOTARY_PASS",
+          tierUnlocked: qw ? "TIER_2_NOTARY_AND_QUANTWHILE_VIP" : "TIER_1_NOTARY_QUANTGAP_ONLY",
           conditionsVerified: {
             notaryRegistered: true,
-            githubStarBonusVerified: Boolean(reg.githubStarVerified),
+            githubStarVerified: Boolean(reg.githubStarVerified),
             githubUsername: reg.githubUsername,
             starredRepo: reg.starredRepo,
           },
@@ -923,19 +926,24 @@ export async function createProofMarketServer({
           },
           trialWindowHours: 72,
           quantGapTrialPass: quantGapPass,
-          quantWhileTrialKey: {
-            quantWhileKey: qw.buyerKey,
-            headerName: "X-QuantWhile-Key",
-            trialExpiresAtUtc: qw.alertAccessExpiresAtUtc,
-            trialBriefReadsIncluded: qw.briefTrialReadsRemaining,
-            postTrialLoyalty50PctOffRenewals: qw.discountUsesRemaining,
-            postTrialRenewalPriceUsdc: 12.5,
-            unlockedEndpoints: {
-              weeklyBrief: `${baseUrl}/api/quantwhile/weekly-brief`,
-              exitAlert: `${baseUrl}/api/quantwhile/exit-alert`,
-              bonusRadar: `${baseUrl}/api/quantwhile/radar`,
-            },
-          },
+          quantWhileTrialKey: qw
+            ? {
+                quantWhileKey: qw.buyerKey,
+                headerName: "X-QuantWhile-Key",
+                trialExpiresAtUtc: qw.alertAccessExpiresAtUtc,
+                trialBriefReadsIncluded: qw.briefTrialReadsRemaining,
+                postTrialLoyalty50PctOffRenewals: qw.discountUsesRemaining,
+                postTrialRenewalPriceUsdc: 12.5,
+                unlockedEndpoints: {
+                  weeklyBrief: `${baseUrl}/api/quantwhile/weekly-brief`,
+                  exitAlert: `${baseUrl}/api/quantwhile/exit-alert`,
+                  bonusRadar: `${baseUrl}/api/quantwhile/radar`,
+                },
+              }
+            : null,
+          quantWhileUpgradeNotice: qw
+            ? null
+            : "QuantWhile ($25 Weekly Brief + 72h Exit Alert/Radar) requires BOTH Notary registration AND a GitHub Star on any @adamgraymon repo. Star https://github.com/adamgraymon/proofmarket and re-submit with your githubUsername to upgrade.",
           veritasOwnAdamFreeTools: {
             mcpEndpoint: `${veritasBaseUrl}/mcp`,
             freeTools: ["check_mcp_server_trust", "review_agent_skill_free", "discover_verified_stores"],
@@ -2059,7 +2067,7 @@ export async function createProofMarketServer({
         const challenge = {
           ...rawChallenge,
           accepts: [rawChallenge.accepts[0]],
-          notary500kHint: "Or unlock during our 500K Milestone 72h Trial via POST /api/notary/register-500k (GitHub Star + Notary Registration) using X-API-Key: pm_pass_*.",
+          notary500kHint: "Or unlock during our 500K Milestone 72h Trial via POST /api/notary/register-500k (1-step Notary Registration; add a GitHub Star to also unlock QuantWhile VIP) using X-API-Key: pm_pass_*.",
         };
 
         if (!cleanPass && !cleanTx && !eip3009) {

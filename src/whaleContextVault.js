@@ -301,24 +301,90 @@ export class WhaleContextVault {
       };
     }
 
-    // Condition #1 (Required): Notary Registration (projectName + public HTTPS projectUrl).
-    // Optional Supporter Bonus: if githubUsername is provided, verify live Star for extra daily quota (20/day vs 15/day).
+    // Tiered 500K Milestone Gate:
+    // - Tier 1 (Notary Registration only: projectName + public HTTPS projectUrl):
+    //   Unlocks QuantGap + Deep Monorepo Audit (15 calls/day x 72h).
+    // - Tier 2 (Notary Registration + Verified GitHub Star):
+    //   REQUIRED to unlock QuantWhile (1 free $25 Weekly Brief read + 72h Exit Alert/Radar + 3x 50% OFF $12.50).
     let starredRepo = null;
     let githubStarVerified = false;
-    if (cleanGh && !skipGithubStarCheck) {
-      const starCheck = await verifyGithubRepoStar(cleanGh, { fetchImpl: this.fetchImpl });
-      if (starCheck.ok) {
+    if (cleanGh) {
+      if (skipGithubStarCheck) {
+        starredRepo = "verified-test-star";
+        githubStarVerified = true;
+      } else {
+        const starCheck = await verifyGithubRepoStar(cleanGh, { fetchImpl: this.fetchImpl });
+        if (!starCheck.ok) {
+          return {
+            ok: false,
+            status: 403,
+            error: "GITHUB_STAR_REQUIRED_FOR_QUANTWHILE",
+            reason:
+              starCheck.reason ||
+              "GitHub Star is REQUIRED to unlock QuantWhile ($25 Weekly Brief + 72h Exit Alert/Radar). Star one of our repos and retry, or omit githubUsername for the QuantGap + Deep Audit Notary Pass only.",
+            eligibleReposToStar: REQUIRED_STAR_REPOS.map((r) => `https://github.com/${r}`),
+          };
+        }
         starredRepo = starCheck.starredRepo;
         githubStarVerified = true;
       }
-    } else if (cleanGh && skipGithubStarCheck) {
-      starredRepo = "verified-test-star";
-      githubStarVerified = true;
     }
 
     const normUrl = cleanUrl.toLowerCase().replace(/\/+$/, "");
     const ipHash = crypto.createHash("sha256").update(String(clientIp || "unknown")).digest("hex").slice(0, 16);
     const regList = await this._readNotaryRegistry();
+
+    // Check if an existing Tier-1 Notary registrant is upgrading to Tier-2 QuantWhile by adding a verified GitHub Star
+    const existingForUrl = regList.find((r) => r.normUrl === normUrl);
+    if (existingForUrl && !existingForUrl.githubStarVerified && githubStarVerified) {
+      if (regList.some((r) => r.githubUsername && r.githubUsername === cleanGh)) {
+        return {
+          ok: false,
+          status: 409,
+          error: "ALREADY_REGISTERED_FOR_500K_TRIAL",
+          reason: "This GitHub account already claimed a QuantWhile 500K trial key.",
+        };
+      }
+      const buyerKey = `qw_${crypto.randomBytes(20).toString("hex")}`;
+      const expiresAtMs = nowMs + trialHours * 3600 * 1000;
+      const keyRecord = {
+        buyerKey,
+        notaryId: existingForUrl.notaryId,
+        projectName: existingForUrl.projectName,
+        projectUrl: existingForUrl.projectUrl,
+        githubUsername: cleanGh,
+        starredRepo,
+        githubStarVerified: true,
+        payerAddress: cleanContact,
+        isNotaryMilestoneTrial: true,
+        briefTrialReadsRemaining: NOTARY_500K_MAX_BRIEF_READS,
+        purchasesCount: 0,
+        discountUsesRemaining: WHALE_CONTEXT_LOYALTY_DISCOUNT_USES,
+        createdAtUtc: new Date(nowMs).toISOString(),
+        updatedAtUtc: new Date(nowMs).toISOString(),
+        alertAccessExpiresAtMs: expiresAtMs,
+        alertAccessExpiresAtUtc: new Date(expiresAtMs).toISOString(),
+      };
+      await this._writeBuyerKey(keyRecord);
+      existingForUrl.githubUsername = cleanGh;
+      existingForUrl.starredRepo = starredRepo;
+      existingForUrl.githubStarVerified = true;
+      existingForUrl.quantWhileUnlocked = true;
+      await this._writeNotaryRegistry(regList);
+      return {
+        ok: true,
+        upgradedToQuantWhile: true,
+        notaryId: existingForUrl.notaryId,
+        projectName: existingForUrl.projectName,
+        projectUrl: existingForUrl.projectUrl,
+        githubUsername: cleanGh,
+        starredRepo,
+        githubStarVerified: true,
+        quantWhileUnlocked: true,
+        totalNotaryRegistrants: regList.length,
+        quantWhileKeyRecord: keyRecord,
+      };
+    }
 
     if (
       regList.some(
@@ -337,28 +403,32 @@ export class WhaleContextVault {
     }
 
     const notaryId = `notary_${crypto.randomBytes(6).toString("hex")}`;
-    const buyerKey = `qw_${crypto.randomBytes(20).toString("hex")}`;
     const expiresAtMs = nowMs + trialHours * 3600 * 1000;
+    let keyRecord = null;
 
-    const keyRecord = {
-      buyerKey,
-      notaryId,
-      projectName: cleanName,
-      projectUrl: cleanUrl,
-      githubUsername: cleanGh || null,
-      starredRepo,
-      githubStarVerified,
-      payerAddress: cleanContact,
-      isNotaryMilestoneTrial: true,
-      briefTrialReadsRemaining: NOTARY_500K_MAX_BRIEF_READS,
-      purchasesCount: 0,
-      discountUsesRemaining: WHALE_CONTEXT_LOYALTY_DISCOUNT_USES,
-      createdAtUtc: new Date(nowMs).toISOString(),
-      updatedAtUtc: new Date(nowMs).toISOString(),
-      alertAccessExpiresAtMs: expiresAtMs,
-      alertAccessExpiresAtUtc: new Date(expiresAtMs).toISOString(),
-    };
-    await this._writeBuyerKey(keyRecord);
+    // QuantWhile trial key is ONLY minted when BOTH Notary Registration AND GitHub Star are verified!
+    if (githubStarVerified) {
+      const buyerKey = `qw_${crypto.randomBytes(20).toString("hex")}`;
+      keyRecord = {
+        buyerKey,
+        notaryId,
+        projectName: cleanName,
+        projectUrl: cleanUrl,
+        githubUsername: cleanGh,
+        starredRepo,
+        githubStarVerified: true,
+        payerAddress: cleanContact,
+        isNotaryMilestoneTrial: true,
+        briefTrialReadsRemaining: NOTARY_500K_MAX_BRIEF_READS,
+        purchasesCount: 0,
+        discountUsesRemaining: WHALE_CONTEXT_LOYALTY_DISCOUNT_USES,
+        createdAtUtc: new Date(nowMs).toISOString(),
+        updatedAtUtc: new Date(nowMs).toISOString(),
+        alertAccessExpiresAtMs: expiresAtMs,
+        alertAccessExpiresAtUtc: new Date(expiresAtMs).toISOString(),
+      };
+      await this._writeBuyerKey(keyRecord);
+    }
 
     const entry = {
       notaryId,
@@ -368,22 +438,25 @@ export class WhaleContextVault {
       githubUsername: cleanGh || null,
       starredRepo,
       githubStarVerified,
+      quantWhileUnlocked: Boolean(keyRecord),
       ipHash,
       registeredAtMs: nowMs,
       registeredAtUtc: new Date(nowMs).toISOString(),
-      trialExpiresAtUtc: keyRecord.alertAccessExpiresAtUtc,
+      trialExpiresAtUtc: new Date(expiresAtMs).toISOString(),
     };
     regList.unshift(entry);
     await this._writeNotaryRegistry(regList);
 
     return {
       ok: true,
+      upgradedToQuantWhile: false,
       notaryId,
       projectName: cleanName,
       projectUrl: cleanUrl,
       githubUsername: cleanGh || null,
       starredRepo,
       githubStarVerified,
+      quantWhileUnlocked: Boolean(keyRecord),
       totalNotaryRegistrants: regList.length,
       quantWhileKeyRecord: keyRecord,
     };
