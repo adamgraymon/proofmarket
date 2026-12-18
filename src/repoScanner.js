@@ -10,6 +10,7 @@
 
 import crypto from "node:crypto";
 import { createGunzip } from "node:zlib";
+import { analyzeAnamorphicAndSleeperSurface } from "./anamorphicAnalyzer.js";
 import { DEFAULT_VERITAS_API_BASE, validatePublicHttpsEndpoint } from "./veritasGate.js";
 
 const MAX_FILES_TO_SCAN = 15;
@@ -214,6 +215,25 @@ export function scanRepositoryFiles(files = [], repoMeta = {}) {
     }
   }
 
+  // Projections B, C, D: Multi-Angle Anamorphic Shadow Stream, Cross-File Instruction Graph, Sleeper & XZ-Pattern Surface
+  const anamorphicAnalysis = analyzeAnamorphicAndSleeperSurface(files, {
+    allRepoPaths: Array.isArray(repoMeta.allRepoPaths) ? repoMeta.allRepoPaths : [],
+    singleFileFindings: findings,
+  });
+  for (const af of anamorphicAnalysis.findings) {
+    findings.push({
+      file: af.file,
+      line: null,
+      ruleId: af.ruleId,
+      projection: af.projection,
+      severity: af.severity,
+      penalty: af.penalty,
+      splitAcrossFragments: Boolean(af.splitAcrossFragments),
+      message: af.message,
+      remediation: null,
+    });
+  }
+
   let score = 100;
   const seenRulePenalties = new Map();
   for (const f of findings) {
@@ -303,6 +323,13 @@ export function scanRepositoryFiles(files = [], repoMeta = {}) {
     findingsCount: findings.length,
     findings,
     lethalTrifecta,
+    anamorphicAnalysis: {
+      projectionsRun: anamorphicAnalysis.projectionsRun,
+      multiAngleFindingsCount: anamorphicAnalysis.findings.length,
+      crossFileLinks: anamorphicAnalysis.crossFileLinks,
+      testBinaryBlobs: anamorphicAnalysis.testBinaryBlobs,
+    },
+    circuitFingerprint: anamorphicAnalysis.circuitFingerprint,
     quarantineActionPlan,
     repoMetadata: {
       fullName: repoMeta.fullName || null,
@@ -339,7 +366,7 @@ const PRIORITY_NAMES = new Set([
 ]);
 
 function isInspectableSourceFile(name) {
-  return /\.(?:py|js|mjs|cjs|ts|sh|json|md|toml|txt|yml|yaml)$/i.test(name);
+  return /\.(?:py|js|mjs|cjs|ts|sh|json|md|toml|txt|yml|yaml|svg|cursorrules|windsurfrules)$/i.test(name);
 }
 
 function prioritizeCandidatePaths(paths) {
@@ -683,12 +710,14 @@ export async function scanPublicRepoOrExtensionUrl(
         { headers, signal: controller.signal }
       );
       let candidatePaths = [];
+      let allRepoPaths = [];
       let binaryPickleArtifacts = [];
       let files = [];
       let treeStats = { totalTreeBlobs: 0, workflowFilesCount: 0, skillFilesCount: 0, truncatedTree: false };
       if (treeResp.ok) {
         const treeJson = await treeResp.json();
         const allBlobs = (treeJson.tree || []).filter((item) => item.type === "blob");
+        allRepoPaths = allBlobs.map((item) => item.path);
         treeStats = {
           totalTreeBlobs: allBlobs.length,
           workflowFilesCount: allBlobs.filter((item) => /^\.github\/workflows\/.+\.ya?ml$/i.test(item.path)).length,
@@ -753,6 +782,7 @@ export async function scanPublicRepoOrExtensionUrl(
         pushedAt: repoJson.pushed_at || null,
         archived: repoJson.archived === true,
         binaryPickleArtifacts,
+        allRepoPaths,
       });
 
       return attachDeepSeal(
