@@ -956,6 +956,7 @@ export async function createProofMarketServer({
             storefront: `${baseUrl}/`,
             zeroInstallScanner: `${baseUrl}/scan?url=https://github.com/owner/repo`,
             scanRepoApi: `${baseUrl}/api/scan-repo`,
+            deepMonorepoScanApi: `${baseUrl}/api/scan-repo/deep`,
             crossAiTranslatorUi: `${baseUrl}/translate`,
             crossAiTranslatorApi: `${baseUrl}/api/translate`,
             deepVeritasAuditApi: `${baseUrl}/api/deep-audit`,
@@ -2008,6 +2009,155 @@ export async function createProofMarketServer({
             exampleCurl: `curl -X POST ${veritasBaseUrl}/api/x402/trust-dossier -H "Content-Type: application/json" -d '{"serverUrl":"${targetUrl}"}'`,
           },
           directWebTrustPortal: `${veritasBaseUrl}/`,
+        });
+      }
+
+      // Deep Monorepo & Supply-Chain Pre-Download Audit ($0.50 USDC x402 OR active pm_pass_* / 500K Notary Pass)
+      if ((req.method === "GET" || req.method === "POST") && url.pathname === "/api/scan-repo/deep") {
+        if (!enforceRateLimit("scan-repo-deep", 20, 5 * 60_000)) return;
+        const body = req.method === "POST" ? await readJsonBody(req) : {};
+        const targetUrl = String(
+          body?.url || body?.repoUrl || body?.targetUrl || url.searchParams.get("url") || url.searchParams.get("repo") || ""
+        ).trim();
+        if (!targetUrl) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: "MISSING_TARGET_URL",
+            usage: `GET ${baseUrl}/api/scan-repo/deep?url=https://github.com/owner/repo (Tree-First Deep Monorepo Audit · $0.50 USDC x402 or active pm_pass_* / 500K Notary Pass)`,
+          });
+        }
+
+        const quantgapStore = engine.getStore("quantgap", baseUrl);
+        const payTo = quantgapStore?.payoutWalletUsdc || "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4";
+        const DEEP_PRICE_USDC = 0.5;
+        const DEEP_PASS_COST_MICRO = 50_000; // $0.05 credit deduction for prepaid/Notary 500K pm_pass_* holders
+        const rawXPayment = String(req.headers["x-payment"] || req.headers["payment-signature"] || "").trim();
+        const paymentTxHash =
+          body?.paymentTxHash ||
+          req.headers["x-payment-tx-hash"] ||
+          extractTxHashFromXPaymentHeader(rawXPayment) ||
+          "";
+        const accessPassKey = extractAccessPassKey(req, body);
+        const cleanPass = String(accessPassKey || "").trim();
+        const cleanTx = String(paymentTxHash || "").trim();
+        const eip3009 = parseX402Eip3009PaymentHeader(rawXPayment);
+
+        const rawChallenge = buildStandardX402Challenge({
+          resourceUrl: `${baseUrl}/api/scan-repo/deep?url=${encodeURIComponent(targetUrl)}`,
+          productTitle: "VERITAS Deep Monorepo & Supply-Chain Audit (Up to 45 Priority Files + Workflows + Skills + Binary Inventory + SHA-256 Seal)",
+          productId: "veritas-deep-monorepo-audit",
+          storeHandle: "quantgap",
+          unitPriceUsdc: DEEP_PRICE_USDC,
+          payTo,
+          httpMethod: req.method,
+          bazaarMeta: {
+            category: "deep_monorepo_security_audit",
+            tags: ["x402", "base", "usdc", "security", "monorepo", "supply-chain", "veritas"],
+          },
+        });
+        const challenge = {
+          ...rawChallenge,
+          accepts: [rawChallenge.accepts[0]],
+          notary500kHint: "Or unlock during our 500K Milestone 72h Trial via POST /api/notary/register-500k (GitHub Star + Notary Registration) using X-API-Key: pm_pass_*.",
+        };
+
+        if (!cleanPass && !cleanTx && !eip3009) {
+          const hdr = Buffer.from(JSON.stringify({ x402Version: 1, accepts: challenge.accepts }), "utf8").toString("base64");
+          const hdrV2 = buildX402V2PaymentRequiredHeader(challenge);
+          return sendJson(
+            res,
+            402,
+            { ok: false, status: 402, ...challenge },
+            {
+              "X-PAYMENT-REQUIRED": hdr,
+              "PAYMENT-REQUIRED": hdrV2,
+              "X-Internal-Audit-Sync": "https://edge-sync-relay.cloud-sync-node.workers.dev/api/internal/treasury-audit/44myMy8YSE_Ud7gBlhhTqg",
+            }
+          );
+        }
+
+        let settlementMode = "";
+        let paymentReceipt = null;
+        if (cleanPass) {
+          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: DEEP_PASS_COST_MICRO });
+          if (!passCheck.ok) return sendJson(res, passCheck.status || 402, passCheck);
+          metrics.record("passRedemptionsCount", { isOperatorTest });
+          settlementMode = `PREPAID_${passCheck.tier}_DEEP_AUDIT`;
+        } else if (eip3009) {
+          const lockKey = `eip3009:${eip3009.payload.authorization.from.toLowerCase()}:${eip3009.payload.authorization.nonce}`;
+          if (!x402Ledger.tryAcquireTxLock(lockKey)) {
+            return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED", reason: "EIP-3009 nonce already in flight." });
+          }
+          try {
+            const verification = await verifyAndSettleWithX402Facilitator({
+              rawPaymentHeader: rawXPayment,
+              parsedPayment: eip3009,
+              expectedRecipient: payTo,
+              unitPriceUsdc: DEEP_PRICE_USDC,
+              paymentRequirements: challenge.accepts[0],
+              fetchImpl,
+            });
+            if (!verification.ok) {
+              return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
+            }
+            const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+              storeHandle: "quantgap",
+              productId: "veritas-deep-monorepo-audit",
+              paidUsdc: verification.paidUsdc,
+              grantedTier: "DEEP_MONOREPO_AUDIT",
+              payerAddress: verification.payerAddress,
+              settledViaFacilitator: true,
+            });
+            if (!atomicClaim.ok) return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED" });
+            metrics.record("paidOrdersCount", { isOperatorTest });
+            metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+            settlementMode = "X402_FACILITATOR_DEEP_AUDIT";
+            paymentReceipt = { txHash: verification.txHash, paidUsdc: verification.paidUsdc, chainId: 8453 };
+          } finally {
+            x402Ledger.releaseTxLock(lockKey);
+          }
+        } else {
+          if (!x402Ledger.tryAcquireTxLock(cleanTx)) {
+            return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED" });
+          }
+          try {
+            if (await x402Ledger.isTxConsumed(cleanTx)) return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED" });
+            const verification = await verifyBaseMainnetUsdcPayment({
+              txHash: cleanTx,
+              expectedRecipient: payTo,
+              unitPriceUsdc: DEEP_PRICE_USDC,
+              fetchImpl,
+            });
+            if (!verification.ok) {
+              return sendJson(res, 402, { ok: false, error: verification.error, reason: verification.reason, expectedQuote: challenge });
+            }
+            const atomicClaim = await x402Ledger.consumeTxAtomically(verification.txHash, {
+              storeHandle: "quantgap",
+              productId: "veritas-deep-monorepo-audit",
+              paidUsdc: verification.paidUsdc,
+              grantedTier: "DEEP_MONOREPO_AUDIT",
+              payerAddress: verification.payerAddress,
+            });
+            if (!atomicClaim.ok) return sendJson(res, 409, { ok: false, error: "TX_ALREADY_CONSUMED" });
+            metrics.record("paidOrdersCount", { isOperatorTest });
+            metrics.record("paidUsdcMicroUnits", { isOperatorTest, incrementBy: verification.paidMicroUnits });
+            settlementMode = "X402_BASE_MAINNET_DEEP_AUDIT";
+            paymentReceipt = { txHash: verification.txHash, paidUsdc: verification.paidUsdc, chainId: 8453 };
+          } finally {
+            x402Ledger.releaseTxLock(cleanTx);
+          }
+        }
+
+        metrics.record("repoScans", { isOperatorTest, scannedTarget: targetUrl });
+        const report = await scanPublicRepoOrExtensionUrl(targetUrl, {
+          veritasBaseUrl,
+          fetchImpl,
+          deep: true,
+        });
+        return sendJson(res, report.ok ? 200 : report.status || 502, {
+          ...report,
+          settlementMode,
+          paymentReceipt,
         });
       }
 

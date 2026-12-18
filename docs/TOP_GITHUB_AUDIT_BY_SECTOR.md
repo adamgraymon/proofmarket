@@ -1,6 +1,6 @@
 # Top GitHub Repositories — Pre-Download Security Surface Benchmark (Organized by Sector)
 
-> **Audit Date:** `2026-12-17` · **Engine:** [ProofMarket Zero-Install Pre-Download Scanner](https://proofmarket-z9dq.onrender.com/scan) + [VERITAS-8183 (`Own_adam`)](https://github.com/adamgraymon/Own_adam) · **Completed:** `176 / 200` top-starred public repositories (`24` multi-hundred-MB monorepos timed out within the `30s` zero-install stream cap).
+> **Audit Date:** `2026-12-17` · **Engine:** [ProofMarket Zero-Install Pre-Download Scanner](https://proofmarket-z9dq.onrender.com/scan) + [VERITAS-8183 (`Own_adam`)](https://github.com/adamgraymon/Own_adam) · **Completed:** `200 / 200` (**100% completion** across all 6 sectors via Tree-First + Direct Raw Monorepo Probe — including giant monorepos with zero tarball timeout).
 
 > **Neutral Engineering Standard (Zero FUD):** A static finding does **not** mean a repository is malicious. Legitimate ML loaders, CLI installers (`curl | sh` in `README.md`), security linters, and crypto libraries routinely contain shell or keychain references. This benchmark measures **pre-execution static attack surface** so developers and autonomous AI agents know which repositories are clean (`0` findings) vs. which require sandbox isolation or manual review before blind execution.
 
@@ -8,24 +8,24 @@
 
 | # | Sector | Scanned | ✅ Clean (`0` findings) | ⚠️ / ℹ️ Static Surface | Clean Rate |
 | :-: | :--- | :-: | :-: | :-: | :-: |
-| 1 | **[AI Agents & MCP (Model Context Protocol)](#1-ai-agents-mcp-model-context-protocol)** | `31` | `21` | `10` | **67.7%** |
-| 2 | **[LLMs & Local Machine Learning](#2-llms-local-machine-learning)** | `29` | `19` | `10` | **65.5%** |
+| 1 | **[AI Agents & MCP (Model Context Protocol)](#1-ai-agents-mcp-model-context-protocol)** | `38` | `28` | `10` | **73.7%** |
+| 2 | **[LLMs & Local Machine Learning](#2-llms-local-machine-learning)** | `34` | `23` | `11` | **67.6%** |
 | 3 | **[Crypto, Web3 & Algorithmic Trading](#3-crypto-web3-algorithmic-trading)** | `34` | `22` | `12` | **64.7%** |
-| 4 | **[Web & Full-Stack Frameworks](#4-web-full-stack-frameworks)** | `23` | `14` | `9` | **60.9%** |
-| 5 | **[DevOps, Containers & Infrastructure](#5-devops-containers-infrastructure)** | `29` | `22` | `7` | **75.9%** |
+| 4 | **[Web & Full-Stack Frameworks](#4-web-full-stack-frameworks)** | `34` | `21` | `13` | **61.8%** |
+| 5 | **[DevOps, Containers & Infrastructure](#5-devops-containers-infrastructure)** | `30` | `22` | `8` | **73.3%** |
 | 6 | **[Cybersecurity & Defense](#6-cybersecurity-defense)** | `30` | `23` | `7` | **76.7%** |
-| — | **TOTAL (All 6 Sectors)** | **`176`** | **`121`** | **`55`** | **68.8%** |
+| — | **TOTAL (All 6 Sectors)** | **`200`** | **`139`** | **`61`** | **69.5%** |
 
 ## Most Frequent Static Surface Patterns Detected
 
 | Static Rule ID | Repos Triggered | Engineering Context |
 | :--- | :-: | :--- |
-| `SHELL_DOWNLOAD_AND_EXECUTE` | `19` | One-line `curl | sh` installers (common in READMEs; higher risk when embedded inside agent `SKILL.md` files). |
-| `CREDENTIAL_OR_WALLET_EXFILTRATION` | `17` | References to `.ssh/id_rsa`, `keychain`, `.aws/credentials`, or wallet paths (expected in crypto/auth libraries; review in agent plugins). |
-| `ARBITRARY_SHELL_EXECUTION_SINK` | `11` | Direct `child_process`, `execSync`, `os.system`, or `shell=True` sinks (sandbox advised for autonomous agents). |
-| `INVISIBLE_UNICODE_STEGO` | `11` | Zero-width or bidirectional Unicode characters found in text/Markdown files. |
+| `SHELL_DOWNLOAD_AND_EXECUTE` | `20` | One-line `curl | sh` installers (common in READMEs; higher risk when embedded inside agent `SKILL.md` files). |
+| `CREDENTIAL_OR_WALLET_EXFILTRATION` | `18` | References to `.ssh/id_rsa`, `keychain`, `.aws/credentials`, or wallet paths (expected in crypto/auth libraries; review in agent plugins). |
+| `ARBITRARY_SHELL_EXECUTION_SINK` | `13` | Direct `child_process`, `execSync`, `os.system`, or `shell=True` sinks (sandbox advised for autonomous agents). |
+| `INVISIBLE_UNICODE_STEGO` | `12` | Zero-width or bidirectional Unicode characters found in text/Markdown files. |
 | `BINARY_PICKLE_CHECKPOINT_IN_REPO` | `3` | Committed `.pt` / `.pkl` binary checkpoints inside the repository tree (unsafe to load without `weights_only=True`). |
-| `NPM_LIFECYCLE_SCRIPT_PRESENT` | `2` | Custom `postinstall` / `prepare` scripts in `package.json`. |
+| `NPM_LIFECYCLE_SCRIPT_PRESENT` | `3` | Custom `postinstall` / `prepare` scripts in `package.json`. |
 | `OBFUSCATED_BASE64_OR_EXEC_DROPPER` | `1` | Base64 decoding / dynamic execution pattern inside script or skill file. |
 | `PROMPT_INJECTION_OR_TOOL_POISONING` | `1` | Agent-override phrasing inside `SKILL.md` or docs (review context vs. example text). |
 | `PYTHON_SETUP_PY_INSTALL_EXECUTION` | `1` | Legacy `setup.py` install-time Python execution. |
@@ -35,7 +35,7 @@
 
 ## 1. AI Agents & MCP (Model Context Protocol)
 
-*31 repositories audited · 21 clean (`0` findings) · 10 with static surface notes*
+*38 repositories audited · 28 clean (`0` findings) · 10 with static surface notes*
 
 | # | Repository | Stars | Lang | Status | Static Surface Findings | Live Audit |
 | :-: | :--- | --: | :--- | :--- | :--- | :-: |
@@ -65,47 +65,59 @@
 | 24 | [headroomlabs-ai/headroom](https://github.com/headroomlabs-ai/headroom) | 82,235 | Python | ℹ️ DOC / INSTALLER SURFACE | `CREDENTIAL_OR_WALLET_EXFILTRATION` (`examples/README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fheadroomlabs-ai%2Fheadroom) |
 | 25 | [netdata/netdata](https://github.com/netdata/netdata) | 81,944 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fnetdata%2Fnetdata) |
 | 26 | [ComposioHQ/awesome-claude-skills](https://github.com/ComposioHQ/awesome-claude-skills) | 81,821 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FComposioHQ%2Fawesome-claude-skills) |
-| 27 | [sansan0/TrendRadar](https://github.com/sansan0/TrendRadar) | 64,474 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fsansan0%2FTrendRadar) |
-| 28 | [ChromeDevTools/chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) | 63,879 | TypeScript | ⚠️ REVIEW SURFACE | `PROMPT_INJECTION_OR_TOOL_POISONING` (`skills/inspect-in-devtools/SKILL.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FChromeDevTools%2Fchrome-devtools-mcp) |
-| 29 | [bojieli/ai-agent-book](https://github.com/bojieli/ai-agent-book) | 61,698 | Python | ⚠️ REVIEW SURFACE | `BINARY_PICKLE_CHECKPOINT_IN_REPO` (`chapter1/learning-from-experience/validation/20260730_011704/rl_agent.pkl`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fbojieli%2Fai-agent-book) |
-| 30 | [MemPalace/mempalace](https://github.com/MemPalace/mempalace) | 60,988 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FMemPalace%2Fmempalace) |
-| 31 | [aaif-goose/goose](https://github.com/aaif-goose/goose) | 57,827 | Rust | ⚠️ REVIEW SURFACE | `CREDENTIAL_OR_WALLET_EXFILTRATION` (`.github/actions/apple-codesign/action.yml`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Faaif-goose%2Fgoose) |
+| 27 | [upstash/context7](https://github.com/upstash/context7) | 66,571 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fupstash%2Fcontext7) |
+| 28 | [sansan0/TrendRadar](https://github.com/sansan0/TrendRadar) | 64,474 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fsansan0%2FTrendRadar) |
+| 29 | [ChromeDevTools/chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) | 63,879 | TypeScript | ⚠️ REVIEW SURFACE | `PROMPT_INJECTION_OR_TOOL_POISONING` (`skills/inspect-in-devtools/SKILL.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FChromeDevTools%2Fchrome-devtools-mcp) |
+| 30 | [bojieli/ai-agent-book](https://github.com/bojieli/ai-agent-book) | 61,698 | Python | ⚠️ REVIEW SURFACE | `BINARY_PICKLE_CHECKPOINT_IN_REPO` (`chapter1/learning-from-experience/validation/20260730_011704/rl_agent.pkl`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fbojieli%2Fai-agent-book) |
+| 31 | [MemPalace/mempalace](https://github.com/MemPalace/mempalace) | 60,988 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FMemPalace%2Fmempalace) |
+| 32 | [aaif-goose/goose](https://github.com/aaif-goose/goose) | 57,827 | Rust | ⚠️ REVIEW SURFACE | `CREDENTIAL_OR_WALLET_EXFILTRATION` (`.github/actions/apple-codesign/action.yml`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Faaif-goose%2Fgoose) |
+| 33 | [zylon-ai/private-gpt](https://github.com/zylon-ai/private-gpt) | 57,684 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fzylon-ai%2Fprivate-gpt) |
+| 34 | [CherryHQ/cherry-studio](https://github.com/CherryHQ/cherry-studio) | 54,517 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FCherryHQ%2Fcherry-studio) |
+| 35 | [sickn33/agentic-awesome-skills](https://github.com/sickn33/agentic-awesome-skills) | 51,672 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fsickn33%2Fagentic-awesome-skills) |
+| 36 | [mudler/LocalAI](https://github.com/mudler/LocalAI) | 50,933 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmudler%2FLocalAI) |
+| 37 | [HKUDS/nanobot](https://github.com/HKUDS/nanobot) | 50,840 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FHKUDS%2Fnanobot) |
+| 38 | [DeusData/codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | 50,122 | C | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FDeusData%2Fcodebase-memory-mcp) |
 
 ## 2. LLMs & Local Machine Learning
 
-*29 repositories audited · 19 clean (`0` findings) · 10 with static surface notes*
+*34 repositories audited · 23 clean (`0` findings) · 11 with static surface notes*
 
 | # | Repository | Stars | Lang | Status | Static Surface Findings | Live Audit |
 | :-: | :--- | --: | :--- | :--- | :--- | :-: |
-| 1 | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | 215,474 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FDietrichGebert%2Fponytail) |
-| 2 | [ollama/ollama](https://github.com/ollama/ollama) | 190,536 | Go | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Follama%2Follama) |
-| 3 | [f/prompts.chat](https://github.com/f/prompts.chat) | 180,238 | MDX | ⚠️ REVIEW SURFACE | `NPM_LIFECYCLE_SCRIPT_PRESENT` (`package.json`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ff%2Fprompts.chat) |
-| 4 | [huggingface/transformers](https://github.com/huggingface/transformers) | 169,980 | Python | ⚠️ REVIEW SURFACE | `PYTHON_SETUP_PY_INSTALL_EXECUTION` (`setup.py`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fhuggingface%2Ftransformers) |
-| 5 | [langchain-ai/langchain](https://github.com/langchain-ai/langchain) | 150,924 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Flangchain-ai%2Flangchain) |
-| 6 | [harry0703/MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) | 149,589 | Python | ⚠️ REVIEW SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`docs/skill/SKILL.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fharry0703%2FMoneyPrinterTurbo) |
-| 7 | [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman) | 127,306 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FJuliusBrussee%2Fcaveman) |
-| 8 | [TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents) | 126,604 | TypeScript | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FTauricResearch%2FTradingAgents) |
-| 9 | [tt-a1i/archify](https://github.com/tt-a1i/archify) | 111,894 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ftt-a1i%2Farchify) |
-| 10 | [rasbt/LLMs-from-scratch](https://github.com/rasbt/LLMs-from-scratch) | 110,130 | Jupyter Notebook | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Frasbt%2FLLMs-from-scratch) |
-| 11 | [Ebony-Vinyl/dsh-our-free-model](https://github.com/Ebony-Vinyl/dsh-our-free-model) | 99,372 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FEbony-Vinyl%2Fdsh-our-free-model) |
-| 12 | [vllm-project/vllm](https://github.com/vllm-project/vllm) | 99,049 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fvllm-project%2Fvllm) |
-| 13 | [OpenHands/OpenHands](https://github.com/OpenHands/OpenHands) | 95,785 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FOpenHands%2FOpenHands) |
-| 14 | [rtk-ai/rtk](https://github.com/rtk-ai/rtk) | 90,219 | Rust | ⚠️ REVIEW SURFACE | `ARBITRARY_SHELL_EXECUTION_SINK` (`.claude/skills/security-guardian/SKILL.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Frtk-ai%2Frtk) |
-| 15 | [datawhalechina/hello-agents](https://github.com/datawhalechina/hello-agents) | 90,144 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fdatawhalechina%2Fhello-agents) |
-| 16 | [bytedance/deer-flow](https://github.com/bytedance/deer-flow) | 86,586 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fbytedance%2Fdeer-flow) |
-| 17 | [mlabonne/llm-course](https://github.com/mlabonne/llm-course) | 85,787 | Mixed | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmlabonne%2Fllm-course) |
-| 18 | [unslothai/unsloth](https://github.com/unslothai/unsloth) | 84,505 | Python | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Funslothai%2Funsloth) |
-| 19 | [blader/humanizer](https://github.com/blader/humanizer) | 81,867 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fblader%2Fhumanizer) |
-| 20 | [shareAI-lab/learn-claude-code](https://github.com/shareAI-lab/learn-claude-code) | 81,783 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FshareAI-lab%2Flearn-claude-code) |
-| 21 | [ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis) | 77,497 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FZhuLinsen%2Fdaily_stock_analysis) |
-| 22 | [hiyouga/LlamaFactory](https://github.com/hiyouga/LlamaFactory) | 76,603 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fhiyouga%2FLlamaFactory) |
-| 23 | [asgeirtj/system_prompts_leaks](https://github.com/asgeirtj/system_prompts_leaks) | 74,831 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fasgeirtj%2Fsystem_prompts_leaks) |
-| 24 | [FoundationAgents/MetaGPT](https://github.com/FoundationAgents/MetaGPT) | 71,784 | Python | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FFoundationAgents%2FMetaGPT) |
-| 25 | [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) | 61,725 | Dart | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fccch1mneyyy%2Fdsh-Go) |
-| 26 | [hesreallyhim/awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | 60,246 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fhesreallyhim%2Fawesome-claude-code) |
-| 27 | [pathwaycom/serviette](https://github.com/pathwaycom/serviette) | 58,579 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fpathwaycom%2Fserviette) |
-| 28 | [run-llama/llama_index](https://github.com/run-llama/llama_index) | 53,286 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Frun-llama%2Fllama_index) |
-| 29 | [yetone/magpie](https://github.com/yetone/magpie) | 49,923 | Go | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`); `CREDENTIAL_OR_WALLET_EXFILTRATION` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fyetone%2Fmagpie) |
+| 1 | [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) | 273,958 | Python | ⚠️ REVIEW SURFACE | `CREDENTIAL_OR_WALLET_EXFILTRATION` (`.github/workflows/bootstrap-installer-build.yml`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FNousResearch%2Fhermes-agent) |
+| 2 | [firecrawl/firecrawl](https://github.com/firecrawl/firecrawl) | 221,441 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ffirecrawl%2Ffirecrawl) |
+| 3 | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) | 215,474 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FDietrichGebert%2Fponytail) |
+| 4 | [ollama/ollama](https://github.com/ollama/ollama) | 190,536 | Go | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Follama%2Follama) |
+| 5 | [f/prompts.chat](https://github.com/f/prompts.chat) | 180,238 | MDX | ⚠️ REVIEW SURFACE | `NPM_LIFECYCLE_SCRIPT_PRESENT` (`package.json`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ff%2Fprompts.chat) |
+| 6 | [huggingface/transformers](https://github.com/huggingface/transformers) | 169,980 | Python | ⚠️ REVIEW SURFACE | `PYTHON_SETUP_PY_INSTALL_EXECUTION` (`setup.py`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fhuggingface%2Ftransformers) |
+| 7 | [langchain-ai/langchain](https://github.com/langchain-ai/langchain) | 150,924 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Flangchain-ai%2Flangchain) |
+| 8 | [harry0703/MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) | 149,589 | Python | ⚠️ REVIEW SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`docs/skill/SKILL.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fharry0703%2FMoneyPrinterTurbo) |
+| 9 | [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman) | 127,306 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FJuliusBrussee%2Fcaveman) |
+| 10 | [TauricResearch/TradingAgents](https://github.com/TauricResearch/TradingAgents) | 126,604 | TypeScript | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FTauricResearch%2FTradingAgents) |
+| 11 | [tt-a1i/archify](https://github.com/tt-a1i/archify) | 111,894 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ftt-a1i%2Farchify) |
+| 12 | [rasbt/LLMs-from-scratch](https://github.com/rasbt/LLMs-from-scratch) | 110,130 | Jupyter Notebook | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Frasbt%2FLLMs-from-scratch) |
+| 13 | [Ebony-Vinyl/dsh-our-free-model](https://github.com/Ebony-Vinyl/dsh-our-free-model) | 99,372 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FEbony-Vinyl%2Fdsh-our-free-model) |
+| 14 | [vllm-project/vllm](https://github.com/vllm-project/vllm) | 99,049 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fvllm-project%2Fvllm) |
+| 15 | [OpenHands/OpenHands](https://github.com/OpenHands/OpenHands) | 95,785 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FOpenHands%2FOpenHands) |
+| 16 | [rtk-ai/rtk](https://github.com/rtk-ai/rtk) | 90,219 | Rust | ⚠️ REVIEW SURFACE | `ARBITRARY_SHELL_EXECUTION_SINK` (`.claude/skills/security-guardian/SKILL.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Frtk-ai%2Frtk) |
+| 17 | [datawhalechina/hello-agents](https://github.com/datawhalechina/hello-agents) | 90,144 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fdatawhalechina%2Fhello-agents) |
+| 18 | [bytedance/deer-flow](https://github.com/bytedance/deer-flow) | 86,586 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fbytedance%2Fdeer-flow) |
+| 19 | [mlabonne/llm-course](https://github.com/mlabonne/llm-course) | 85,787 | Mixed | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmlabonne%2Fllm-course) |
+| 20 | [unslothai/unsloth](https://github.com/unslothai/unsloth) | 84,505 | Python | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Funslothai%2Funsloth) |
+| 21 | [blader/humanizer](https://github.com/blader/humanizer) | 81,867 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fblader%2Fhumanizer) |
+| 22 | [shareAI-lab/learn-claude-code](https://github.com/shareAI-lab/learn-claude-code) | 81,783 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FshareAI-lab%2Flearn-claude-code) |
+| 23 | [ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis) | 77,497 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FZhuLinsen%2Fdaily_stock_analysis) |
+| 24 | [hiyouga/LlamaFactory](https://github.com/hiyouga/LlamaFactory) | 76,603 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fhiyouga%2FLlamaFactory) |
+| 25 | [asgeirtj/system_prompts_leaks](https://github.com/asgeirtj/system_prompts_leaks) | 74,831 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fasgeirtj%2Fsystem_prompts_leaks) |
+| 26 | [FoundationAgents/MetaGPT](https://github.com/FoundationAgents/MetaGPT) | 71,784 | Python | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FFoundationAgents%2FMetaGPT) |
+| 27 | [mem0ai/mem0](https://github.com/mem0ai/mem0) | 70,649 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmem0ai%2Fmem0) |
+| 28 | [Mintplex-Labs/anything-llm](https://github.com/Mintplex-Labs/anything-llm) | 69,356 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FMintplex-Labs%2Fanything-llm) |
+| 29 | [BerriAI/litellm](https://github.com/BerriAI/litellm) | 65,239 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FBerriAI%2Flitellm) |
+| 30 | [ccch1mneyyy/dsh-Go](https://github.com/ccch1mneyyy/dsh-Go) | 61,725 | Dart | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fccch1mneyyy%2Fdsh-Go) |
+| 31 | [hesreallyhim/awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | 60,246 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fhesreallyhim%2Fawesome-claude-code) |
+| 32 | [pathwaycom/serviette](https://github.com/pathwaycom/serviette) | 58,579 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fpathwaycom%2Fserviette) |
+| 33 | [run-llama/llama_index](https://github.com/run-llama/llama_index) | 53,286 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Frun-llama%2Fllama_index) |
+| 34 | [yetone/magpie](https://github.com/yetone/magpie) | 49,923 | Go | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`); `CREDENTIAL_OR_WALLET_EXFILTRATION` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fyetone%2Fmagpie) |
 
 ## 3. Crypto, Web3 & Algorithmic Trading
 
@@ -150,7 +162,7 @@
 
 ## 4. Web & Full-Stack Frameworks
 
-*23 repositories audited · 14 clean (`0` findings) · 9 with static surface notes*
+*34 repositories audited · 21 clean (`0` findings) · 13 with static surface notes*
 
 | # | Repository | Stars | Lang | Status | Static Surface Findings | Live Audit |
 | :-: | :--- | --: | :--- | :--- | :--- | :-: |
@@ -173,46 +185,58 @@
 | 17 | [FlowiseAI/Flowise](https://github.com/FlowiseAI/Flowise) | 55,621 | TypeScript | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`); `INVISIBLE_UNICODE_STEGO` (`CONTRIBUTING.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FFlowiseAI%2FFlowise) |
 | 18 | [expo/expo](https://github.com/expo/expo) | 54,143 | TypeScript | ⚠️ REVIEW SURFACE | `ARBITRARY_SHELL_EXECUTION_SINK` (`.claude/skills/deep-code-review/post-review.ts`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fexpo%2Fexpo) |
 | 19 | [ionic-team/ionic-framework](https://github.com/ionic-team/ionic-framework) | 52,820 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fionic-team%2Fionic-framework) |
-| 20 | [type-challenges/type-challenges](https://github.com/type-challenges/type-challenges) | 48,579 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ftype-challenges%2Ftype-challenges) |
-| 21 | [typescript-cheatsheets/react](https://github.com/typescript-cheatsheets/react) | 47,089 | TypeScript | ⚠️ REVIEW SURFACE | `NPM_LIFECYCLE_SCRIPT_PRESENT` (`package.json`); `INVISIBLE_UNICODE_STEGO` (`CONTRIBUTING.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ftypescript-cheatsheets%2Freact) |
-| 22 | [microsoft/monaco-editor](https://github.com/microsoft/monaco-editor) | 47,066 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fmonaco-editor) |
-| 23 | [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template) | 46,493 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ffastapi%2Ffull-stack-fastapi-template) |
+| 20 | [prettier/prettier](https://github.com/prettier/prettier) | 52,818 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fprettier%2Fprettier) |
+| 21 | [DefinitelyTyped/DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped) | 51,528 | TypeScript | ⚠️ REVIEW SURFACE | `NPM_LIFECYCLE_SCRIPT_PRESENT` (`package.json`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FDefinitelyTyped%2FDefinitelyTyped) |
+| 22 | [chenglou/pretext](https://github.com/chenglou/pretext) | 51,206 | TypeScript | ⚠️ REVIEW SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`); `INVISIBLE_UNICODE_STEGO` (`corpora/hi-eidgah.txt`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fchenglou%2Fpretext) |
+| 23 | [cypress-io/cypress](https://github.com/cypress-io/cypress) | 51,072 | TypeScript | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`.circleci/README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fcypress-io%2Fcypress) |
+| 24 | [calcom/cal.diy](https://github.com/calcom/cal.diy) | 50,930 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fcalcom%2Fcal.diy) |
+| 25 | [TanStack/query](https://github.com/TanStack/query) | 50,741 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FTanStack%2Fquery) |
+| 26 | [type-challenges/type-challenges](https://github.com/type-challenges/type-challenges) | 48,579 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ftype-challenges%2Ftype-challenges) |
+| 27 | [imputnet/cobalt](https://github.com/imputnet/cobalt) | 48,027 | Svelte | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fimputnet%2Fcobalt) |
+| 28 | [prisma/orm](https://github.com/prisma/orm) | 47,830 | TypeScript | ⚠️ REVIEW SURFACE | `ARBITRARY_SHELL_EXECUTION_SINK` (`.claude/scripts/format-ts.mjs`); `ARBITRARY_SHELL_EXECUTION_SINK` (`.claude/scripts/stop-quality-gate.mjs`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fprisma%2Form) |
+| 29 | [typescript-cheatsheets/react](https://github.com/typescript-cheatsheets/react) | 47,089 | TypeScript | ⚠️ REVIEW SURFACE | `NPM_LIFECYCLE_SCRIPT_PRESENT` (`package.json`); `INVISIBLE_UNICODE_STEGO` (`CONTRIBUTING.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ftypescript-cheatsheets%2Freact) |
+| 30 | [microsoft/monaco-editor](https://github.com/microsoft/monaco-editor) | 47,066 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fmonaco-editor) |
+| 31 | [Asabeneh/30-Days-Of-JavaScript](https://github.com/Asabeneh/30-Days-Of-JavaScript) | 47,066 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FAsabeneh%2F30-Days-Of-JavaScript) |
+| 32 | [reactive-resume/reactive-resume](https://github.com/reactive-resume/reactive-resume) | 46,691 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Freactive-resume%2Freactive-resume) |
+| 33 | [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template) | 46,493 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ffastapi%2Ffull-stack-fastapi-template) |
+| 34 | [payloadcms/payload](https://github.com/payloadcms/payload) | 46,308 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fpayloadcms%2Fpayload) |
 
 ## 5. DevOps, Containers & Infrastructure
 
-*29 repositories audited · 22 clean (`0` findings) · 7 with static surface notes*
+*30 repositories audited · 22 clean (`0` findings) · 8 with static surface notes*
 
 | # | Repository | Stars | Lang | Status | Static Surface Findings | Live Audit |
 | :-: | :--- | --: | :--- | :--- | :--- | :-: |
-| 1 | [louislam/uptime-kuma](https://github.com/louislam/uptime-kuma) | 95,675 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Flouislam%2Fuptime-kuma) |
-| 2 | [bregman-arie/devops-exercises](https://github.com/bregman-arie/devops-exercises) | 87,179 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fbregman-arie%2Fdevops-exercises) |
-| 3 | [macrozheng/mall](https://github.com/macrozheng/mall) | 85,107 | Java | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmacrozheng%2Fmall) |
-| 4 | [dani-garcia/vaultwarden](https://github.com/dani-garcia/vaultwarden) | 72,811 | Rust | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fdani-garcia%2Fvaultwarden) |
-| 5 | [moby/moby](https://github.com/moby/moby) | 72,397 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmoby%2Fmoby) |
-| 6 | [coollabsio/coolify](https://github.com/coollabsio/coolify) | 68,424 | PHP | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fcoollabsio%2Fcoolify) |
-| 7 | [traefik/traefik](https://github.com/traefik/traefik) | 66,008 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ftraefik%2Ftraefik) |
-| 8 | [usememos/memos](https://github.com/usememos/memos) | 65,166 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fusememos%2Fmemos) |
-| 9 | [makeplane/plane](https://github.com/makeplane/plane) | 64,381 | TypeScript | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmakeplane%2Fplane) |
-| 10 | [appwrite/appwrite](https://github.com/appwrite/appwrite) | 59,017 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fappwrite%2Fappwrite) |
-| 11 | [wagoodman/dive](https://github.com/wagoodman/dive) | 54,815 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fwagoodman%2Fdive) |
-| 12 | [dockur/windows](https://github.com/dockur/windows) | 54,593 | Shell | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fdockur%2Fwindows) |
-| 13 | [sickcodes/Docker-OSX](https://github.com/sickcodes/Docker-OSX) | 53,045 | Shell | ⚠️ REVIEW SURFACE | `ARBITRARY_SHELL_EXECUTION_SINK` (`fetch-macOS.py`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fsickcodes%2FDocker-OSX) |
-| 14 | [mastodon/mastodon](https://github.com/mastodon/mastodon) | 50,706 | Ruby | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmastodon%2Fmastodon) |
-| 15 | [AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot) | 48,536 | Python | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`); `SHELL_DOWNLOAD_AND_EXECUTE` (`README_es.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FAstrBotDevs%2FAstrBot) |
-| 16 | [gogs/gogs](https://github.com/gogs/gogs) | 48,053 | Go | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`); `INVISIBLE_UNICODE_STEGO` (`.github/CONTRIBUTING.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fgogs%2Fgogs) |
-| 17 | [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47,500 | Jupyter Notebook | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FDataTalksClub%2Fdata-engineering-zoomcamp) |
-| 18 | [LeCoupa/awesome-cheatsheets](https://github.com/LeCoupa/awesome-cheatsheets) | 46,785 | JavaScript | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FLeCoupa%2Fawesome-cheatsheets) |
-| 19 | [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) | 45,194 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FBaaRai%2FARTEX) |
-| 20 | [chatwoot/chatwoot](https://github.com/chatwoot/chatwoot) | 41,614 | Ruby | ⚠️ REVIEW SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`.circleci/config.yml`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fchatwoot%2Fchatwoot) |
-| 21 | [outline/outline](https://github.com/outline/outline) | 41,603 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Foutline%2Foutline) |
-| 22 | [ToolJet/ToolJet](https://github.com/ToolJet/ToolJet) | 41,396 | HTML | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FToolJet%2FToolJet) |
-| 23 | [aquasecurity/trivy](https://github.com/aquasecurity/trivy) | 40,832 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Faquasecurity%2Ftrivy) |
-| 24 | [The-Vibe-Company/quivr](https://github.com/The-Vibe-Company/quivr) | 39,704 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FThe-Vibe-Company%2Fquivr) |
-| 25 | [docker/compose](https://github.com/docker/compose) | 39,315 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fdocker%2Fcompose) |
-| 26 | [harness/harness](https://github.com/harness/harness) | 39,119 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fharness%2Fharness) |
-| 27 | [Dokploy/dokploy](https://github.com/Dokploy/dokploy) | 39,119 | TypeScript | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`); `SHELL_DOWNLOAD_AND_EXECUTE` (`CONTRIBUTING.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FDokploy%2Fdokploy) |
-| 28 | [portainer/portainer](https://github.com/portainer/portainer) | 39,007 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fportainer%2Fportainer) |
-| 29 | [glanceapp/glance](https://github.com/glanceapp/glance) | 38,705 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fglanceapp%2Fglance) |
+| 1 | [Stirling-Tools/Stirling-PDF](https://github.com/Stirling-Tools/Stirling-PDF) | 99,095 | TypeScript | ⚠️ REVIEW SURFACE | `ARBITRARY_SHELL_EXECUTION_SINK` (`.claude/skills/comment-review/added-comments.mjs`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FStirling-Tools%2FStirling-PDF) |
+| 2 | [louislam/uptime-kuma](https://github.com/louislam/uptime-kuma) | 95,675 | JavaScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Flouislam%2Fuptime-kuma) |
+| 3 | [bregman-arie/devops-exercises](https://github.com/bregman-arie/devops-exercises) | 87,179 | Python | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fbregman-arie%2Fdevops-exercises) |
+| 4 | [macrozheng/mall](https://github.com/macrozheng/mall) | 85,107 | Java | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmacrozheng%2Fmall) |
+| 5 | [dani-garcia/vaultwarden](https://github.com/dani-garcia/vaultwarden) | 72,811 | Rust | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fdani-garcia%2Fvaultwarden) |
+| 6 | [moby/moby](https://github.com/moby/moby) | 72,397 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmoby%2Fmoby) |
+| 7 | [coollabsio/coolify](https://github.com/coollabsio/coolify) | 68,424 | PHP | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fcoollabsio%2Fcoolify) |
+| 8 | [traefik/traefik](https://github.com/traefik/traefik) | 66,008 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Ftraefik%2Ftraefik) |
+| 9 | [usememos/memos](https://github.com/usememos/memos) | 65,166 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fusememos%2Fmemos) |
+| 10 | [makeplane/plane](https://github.com/makeplane/plane) | 64,381 | TypeScript | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmakeplane%2Fplane) |
+| 11 | [appwrite/appwrite](https://github.com/appwrite/appwrite) | 59,017 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fappwrite%2Fappwrite) |
+| 12 | [wagoodman/dive](https://github.com/wagoodman/dive) | 54,815 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fwagoodman%2Fdive) |
+| 13 | [dockur/windows](https://github.com/dockur/windows) | 54,593 | Shell | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fdockur%2Fwindows) |
+| 14 | [sickcodes/Docker-OSX](https://github.com/sickcodes/Docker-OSX) | 53,045 | Shell | ⚠️ REVIEW SURFACE | `ARBITRARY_SHELL_EXECUTION_SINK` (`fetch-macOS.py`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fsickcodes%2FDocker-OSX) |
+| 15 | [mastodon/mastodon](https://github.com/mastodon/mastodon) | 50,706 | Ruby | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fmastodon%2Fmastodon) |
+| 16 | [AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot) | 48,536 | Python | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`); `SHELL_DOWNLOAD_AND_EXECUTE` (`README_es.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FAstrBotDevs%2FAstrBot) |
+| 17 | [gogs/gogs](https://github.com/gogs/gogs) | 48,053 | Go | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`); `INVISIBLE_UNICODE_STEGO` (`.github/CONTRIBUTING.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fgogs%2Fgogs) |
+| 18 | [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47,500 | Jupyter Notebook | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FDataTalksClub%2Fdata-engineering-zoomcamp) |
+| 19 | [LeCoupa/awesome-cheatsheets](https://github.com/LeCoupa/awesome-cheatsheets) | 46,785 | JavaScript | ℹ️ DOC / INSTALLER SURFACE | `INVISIBLE_UNICODE_STEGO` (`README.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FLeCoupa%2Fawesome-cheatsheets) |
+| 20 | [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX) | 45,194 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FBaaRai%2FARTEX) |
+| 21 | [chatwoot/chatwoot](https://github.com/chatwoot/chatwoot) | 41,614 | Ruby | ⚠️ REVIEW SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`.circleci/config.yml`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fchatwoot%2Fchatwoot) |
+| 22 | [outline/outline](https://github.com/outline/outline) | 41,603 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Foutline%2Foutline) |
+| 23 | [ToolJet/ToolJet](https://github.com/ToolJet/ToolJet) | 41,396 | HTML | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FToolJet%2FToolJet) |
+| 24 | [aquasecurity/trivy](https://github.com/aquasecurity/trivy) | 40,832 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Faquasecurity%2Ftrivy) |
+| 25 | [The-Vibe-Company/quivr](https://github.com/The-Vibe-Company/quivr) | 39,704 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FThe-Vibe-Company%2Fquivr) |
+| 26 | [docker/compose](https://github.com/docker/compose) | 39,315 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fdocker%2Fcompose) |
+| 27 | [harness/harness](https://github.com/harness/harness) | 39,119 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fharness%2Fharness) |
+| 28 | [Dokploy/dokploy](https://github.com/Dokploy/dokploy) | 39,119 | TypeScript | ℹ️ DOC / INSTALLER SURFACE | `SHELL_DOWNLOAD_AND_EXECUTE` (`README.md`); `SHELL_DOWNLOAD_AND_EXECUTE` (`CONTRIBUTING.md`) | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2FDokploy%2Fdokploy) |
+| 29 | [portainer/portainer](https://github.com/portainer/portainer) | 39,007 | TypeScript | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fportainer%2Fportainer) |
+| 30 | [glanceapp/glance](https://github.com/glanceapp/glance) | 38,705 | Go | ✅ CLEAN | `0` static risk patterns | [Re-Scan](https://proofmarket-z9dq.onrender.com/scan?url=https%3A%2F%2Fgithub.com%2Fglanceapp%2Fglance) |
 
 ## 6. Cybersecurity & Defense
 

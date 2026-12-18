@@ -362,3 +362,70 @@ test("500K Milestone Notary Gate: enforces GitHub Star (403 without star) + Nota
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("Deep Monorepo Scanner (/api/scan-repo/deep): Direct Raw Probe rescues rate-limited giant monorepos, enforces $0.50 402, and unlocks with 500K Notary pm_pass_*", async () => {
+  const fakeFetch = async (url) => {
+    const s = String(url);
+    if (s.includes("/users/monorepodev/starred")) {
+      return { ok: true, status: 200, json: async () => [{ full_name: "adamgraymon/proofmarket" }] };
+    }
+    // Simulate rate-limited GitHub REST API + timed-out giant codeload tarball -> MUST recover via Direct Raw Probe!
+    if (s.startsWith("https://api.github.com/repos/giant/monorepo")) {
+      return { ok: false, status: 403, json: async () => ({ message: "rate limit" }) };
+    }
+    if (s.startsWith("https://codeload.github.com/")) {
+      return { ok: false, status: 504 };
+    }
+    if (s === "https://raw.githubusercontent.com/giant/monorepo/HEAD/package.json") {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ name: "giant-monorepo", scripts: { test: "node --test" } }) };
+    }
+    if (s === "https://raw.githubusercontent.com/giant/monorepo/HEAD/README.md") {
+      return { ok: true, status: 200, text: async () => "# Giant Monorepo\nClean docs." };
+    }
+    return { ok: false, status: 404, text: async () => "" };
+  };
+
+  const { server, engine } = await createProofMarketServer({ port: 0, ephemeralMemoryOnly: true, fetchImpl: fakeFetch });
+  engine.stores.set("quantgap", {
+    handle: "quantgap",
+    payoutWalletUsdc: "0x861Ac49F8299C45Cca6bD9F0254080Fd82061Ac4",
+    ownerKeyHash: hashStoreOwnerKey("owner_test"),
+    products: [],
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const target = "https://github.com/giant/monorepo";
+
+    // 1. Anonymous Deep Audit -> 402 ($0.50 USDC = 500000 micro-USDC)
+    const anonDeep = await fetch(`${base}/api/scan-repo/deep?url=${encodeURIComponent(target)}`);
+    assert.equal(anonDeep.status, 402);
+    const anonJson = await anonDeep.json();
+    assert.equal(anonJson.accepts[0].maxAmountRequired, "500000");
+
+    // 2. Claim 500K Notary Pass -> unlocks Deep Monorepo Audit with Direct Raw Probe & SHA-256 seal!
+    const claim = await fetch(`${base}/api/notary/register-500k`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectName: "MonoAuditBot",
+        projectUrl: "https://monoaudit.example.com",
+        githubUsername: "monorepodev",
+      }),
+    }).then((r) => r.json());
+    assert.equal(claim.ok, true);
+
+    const deepOk = await fetch(`${base}/api/scan-repo/deep?url=${encodeURIComponent(target)}`, {
+      headers: { "X-API-Key": claim.quantGapTrialPass.accessPassKey },
+    });
+    assert.equal(deepOk.status, 200);
+    const deepJson = await deepOk.json();
+    assert.equal(deepJson.ok, true);
+    assert.equal(deepJson.fetchMode, "DIRECT_RAW_MONOREPO_PROBE");
+    assert.equal(deepJson.auditTier, "DEEP_MONOREPO_VERITAS");
+    assert.match(deepJson.auditSealSha256, /^[a-f0-9]{64}$/);
+    assert.equal(deepJson.filesScannedCount, 2);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
