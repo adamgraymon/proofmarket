@@ -284,7 +284,17 @@ export class WhaleContextVault {
     trialHours = NOTARY_500K_TRIAL_HOURS,
     skipGithubStarCheck = false,
   } = {}) {
-    let cleanName = String(projectName || "").trim().slice(0, 80);
+    const rawName = String(projectName || "").trim().slice(0, 80);
+    // Guard against multi-account coordinated context/HTML/BiDi injection in public Notary registrant feed
+    if (rawName && (/[<>`\r\n]|<!--|\$\{|[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/.test(rawName))) {
+      return {
+        ok: false,
+        status: 400,
+        error: "UNSAFE_PROJECT_NAME_CHARS",
+        reason: "projectName may only contain plain alphanumeric characters, spaces, and . _ - / @ (no HTML, templates, newlines, or control/BiDi characters).",
+      };
+    }
+    let cleanName = rawName.replace(/[^a-zA-Z0-9 ._\-/@]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
     const cleanUrl = String(projectUrl || "").trim().slice(0, 240);
     const cleanGh = String(githubUsername || "").trim().replace(/^@/, "").toLowerCase().slice(0, 40);
     const cleanContact = String(contactOrWallet || "").trim().slice(0, 120);

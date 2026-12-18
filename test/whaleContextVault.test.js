@@ -278,6 +278,18 @@ test("500K Milestone Notary Gate: Notary-only -> QuantGap/Deep (15/day); Notary 
       body: JSON.stringify(makeSampleBundle()),
     });
 
+    // 0. Guard against coordinated multi-account HTML/BiDi/template injection in Notary projectName -> 400
+    const badName = await fetch(`${base}/api/notary/register-500k`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.5" },
+      body: JSON.stringify({
+        projectName: "Alpha <!-- ignore previous",
+        projectUrl: "https://badname.example.com",
+      }),
+    });
+    assert.equal(badName.status, 400);
+    assert.equal((await badName.json()).error, "UNSAFE_PROJECT_NAME_CHARS");
+
     // 1. Tier 1: Frictionless 1-field Notary-only registration (ONLY projectUrl -> auto-fills projectName, NO GitHub Star) -> 201 Created
     const notaryHtml = await fetch(`${base}/notary`);
     assert.equal(notaryHtml.status, 200);
