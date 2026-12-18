@@ -2918,7 +2918,38 @@ export async function createProofMarketServer({
         if (url.pathname.startsWith("/@")) {
           metrics.record(`store:${url.pathname.slice(2).toLowerCase()}:views`, { isOperatorTest });
         }
-        const html = await getIndexHtml();
+        let html = await getIndexHtml();
+        const rawHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].split(":")[0].trim().toLowerCase();
+        const configuredSecDomains = String(process.env.SECURITY_DOMAINS || "")
+          .split(",")
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+        const isSecurityHost =
+          configuredSecDomains.includes(rawHost) ||
+          /^(?:www\.)?(?:mcpdoctor|stackdoctor|veritasdoctor|veritasstack|veritasmcp)\./i.test(rawHost);
+        if (url.pathname === "/audit-stack" || isSecurityHost) {
+          html = html
+            .replace(
+              /<title>[^<]*<\/title>/i,
+              "<title>MCP Stack Doctor — Audit claude_desktop_config.json for the Lethal Trifecta (Free &amp; Privacy-First)</title>"
+            )
+            .replace(
+              /<meta name="description"[^>]*>/i,
+              '<meta name="description" content="Audit your claude_desktop_config.json or .cursor/mcp.json safely (all env secrets scrubbed locally in your browser). Resolves npm/PyPI packages to GitHub repos, runs a 4-projection pre-download security audit, and detects Simon Willison\'s Lethal Trifecta." />'
+            )
+            .replace(
+              /<meta property="og:title"[^>]*>/i,
+              '<meta property="og:title" content="MCP Stack Doctor — Audit Your Installed MCPs for the Lethal Trifecta" />'
+            )
+            .replace(
+              /<meta property="og:description"[^>]*>/i,
+              '<meta property="og:description" content="Free (up to 15 MCPs), zero login, secrets scrubbed locally in JS before sending. 4-projection pre-download repo audit + 1-click vulnerable demo." />'
+            )
+            .replace(
+              "</head>",
+              '  <meta name="veritas-surface" content="security-only" />\n</head>'
+            );
+        }
         return sendText(res, 200, "text/html; charset=utf-8", html);
       }
 

@@ -196,9 +196,19 @@ test("MCP Stack Doctor (/audit-stack, POST /api/audit-mcp-config & MCP tool) + L
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
 
-    // 1. /audit-stack SPA route returns 200 HTML
+    // 1. /audit-stack SPA route returns 200 HTML with clean Security-Only OG metadata (zero crypto/Base USDC wording)
     const htmlRes = await fetch(`${base}/audit-stack`);
     assert.equal(htmlRes.status, 200);
+    const htmlBody = await htmlRes.text();
+    assert.match(htmlBody, /<meta name="veritas-surface" content="security-only"/);
+    assert.match(htmlBody, /<title>MCP Stack Doctor/);
+    assert.equal(/<title>[^<]*USDC/i.test(htmlBody), false);
+
+    // 1b. Security custom domain (X-Forwarded-Host: mcpdoctor.dev) on "/" serves Security-Only surface automatically!
+    const hostRes = await fetch(`${base}/`, { headers: { "X-Forwarded-Host": "mcpdoctor.dev" } });
+    assert.equal(hostRes.status, 200);
+    const hostBody = await hostRes.text();
+    assert.match(hostBody, /<meta name="veritas-surface" content="security-only"/);
 
     // 2. Audit realistic claude_desktop_config.json with 4 servers (free tier audits 3 + sets truncated flag!)
     const auditRes = await fetch(`${base}/api/audit-mcp-config`, {

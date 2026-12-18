@@ -335,12 +335,12 @@
 
   <!-- Compact Navigation -->
   <nav class="nav">
-    <div class="brand" onclick="navigate('/')">
-      <span class="brand-mark">PM</span>
-      <span class="brand-name">PROOFMARKET</span>
-      <span class="brand-ver mono">v0.9.0</span>
+    <div class="brand" id="navBrand" onclick="onBrandClick()">
+      <span class="brand-mark" id="brandMark">PM</span>
+      <span class="brand-name" id="brandName">PROOFMARKET</span>
+      <span class="brand-ver mono" id="brandVer">v0.9.0</span>
     </div>
-    <div class="nav-links">
+    <div class="nav-links" id="navLinksMain">
       <button class="nav-item" id="nav-commercial" onclick="showCommercialTab()">Markets</button>
       <button class="nav-item" id="nav-quantgap" onclick="navigate('/@quantgap')">/@quantgap</button>
       <button class="nav-item" id="nav-extensions" onclick="showExtensionsTab()">Local Extensions</button>
@@ -350,6 +350,12 @@
       <button class="nav-item" id="nav-verify" onclick="navigate('/verify')">Verify Proofs</button>
       <button class="nav-item" id="nav-notary" onclick="navigate('/notary')" style="color:var(--amber);font-weight:600;">★ 500K Free Pass</button>
       <button class="btn btn-primary btn-sm" id="nav-create" onclick="navigate('/create-store')" style="margin-left:6px;">+ Open Store</button>
+    </div>
+    <div class="nav-links" id="navLinksSecurity" style="display:none;">
+      <button class="nav-item active" onclick="renderStackDoctorPage()">MCP Stack Doctor</button>
+      <a class="nav-item" href="https://github.com/adamgraymon/proofmarket/blob/main/docs/TOP_GITHUB_AUDIT_BY_SECTOR.md" target="_blank" rel="noopener">200-Repo Benchmark ↗</a>
+      <a class="nav-item" href="https://own-adam.onrender.com/" target="_blank" rel="noopener">VERITAS-8183 Auditor ↗</a>
+      <a class="btn btn-sm btn-ghost" href="https://github.com/adamgraymon/proofmarket" target="_blank" rel="noopener">★ Open Source (GitHub)</a>
     </div>
   </nav>
 
@@ -428,15 +434,43 @@
       });
     }
 
+    function isDedicatedSecurityHost() {
+      const meta = document.querySelector('meta[name="veritas-surface"]')?.getAttribute("content");
+      return (
+        /^(?:www\.)?(?:mcpdoctor|stackdoctor|veritasdoctor|veritasstack|veritasmcp)\./i.test(window.location.hostname) ||
+        (meta === "security-only" && window.location.pathname === "/")
+      );
+    }
+
+    function applySurfaceChrome(securityOnly) {
+      const ticker = document.querySelector(".ticker-bar");
+      const navMain = document.getElementById("navLinksMain");
+      const navSec = document.getElementById("navLinksSecurity");
+      const bMark = document.getElementById("brandMark");
+      const bName = document.getElementById("brandName");
+      const bVer = document.getElementById("brandVer");
+      if (ticker) ticker.style.display = securityOnly ? "none" : "";
+      if (navMain) navMain.style.display = securityOnly ? "none" : "";
+      if (navSec) navSec.style.display = securityOnly ? "flex" : "none";
+      if (bMark) bMark.textContent = securityOnly ? "VS" : "PM";
+      if (bName) bName.textContent = securityOnly ? "MCP STACK DOCTOR" : "PROOFMARKET";
+      if (bVer) bVer.textContent = securityOnly ? "VERITAS" : "v0.9.0";
+    }
+
+    function onBrandClick() {
+      if (isDedicatedSecurityHost()) return renderStackDoctorPage();
+      navigate("/");
+    }
+
     async function renderRoute() {
       const p = window.location.pathname;
-      const ticker = document.querySelector(".ticker-bar");
-      if (ticker) ticker.style.display = p === "/audit-stack" ? "none" : "";
+      const securityOnly = p === "/audit-stack" || isDedicatedSecurityHost();
+      applySurfaceChrome(securityOnly);
+      if (securityOnly) { return renderStackDoctorPage(); }
       if (p === "/create-store") { setActiveNav(""); return renderCreateStore(); }
       if (p === "/translate") { setActiveNav("nav-translate"); return renderTranslatePage(); }
       if (p === "/verify") { setActiveNav("nav-verify"); return renderVerifyPage(); }
       if (p === "/notary") { setActiveNav("nav-notary"); return renderNotaryPage(); }
-      if (p === "/audit-stack") { setActiveNav("nav-stack"); return renderStackDoctorPage(); }
       if (/^\/@[a-zA-Z0-9_-]+$/.test(p)) {
         const handle = p.slice(2);
         setActiveNav(handle.toLowerCase() === "quantgap" ? "nav-quantgap" : "");
@@ -2518,6 +2552,15 @@ Transforms input payloads cleanly.</textarea>
           </div>
 
           <div id="sdOutput"></div>
+
+          <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border);">
+            <div class="mono" style="font-size:12px;font-weight:700;margin-bottom:6px;">Also need to audit a single GitHub repo before running <span class="mono">git clone</span>? (4-Projection Anamorphic &amp; Sleeper Scanner)</div>
+            <div class="scan-row">
+              <input class="input mono" id="quickScanUrl" style="flex:1;min-width:250px;" placeholder="https://github.com/owner/repo" />
+              <button class="btn btn-ghost" onclick="runQuickRepoScan()">Scan Repo Pre-Download</button>
+            </div>
+            <div id="quickScanOutput"></div>
+          </div>
         </div>
       `;
     }
