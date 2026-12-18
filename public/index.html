@@ -347,6 +347,7 @@
       <button class="nav-item" id="nav-translate" onclick="navigate('/translate')">Cross-AI Translator</button>
       <button class="nav-item" id="nav-directory" onclick="showDirectoryTab()">Public Directory</button>
       <button class="nav-item" id="nav-verify" onclick="navigate('/verify')">Verify Proofs</button>
+      <button class="nav-item" id="nav-notary" onclick="navigate('/notary')" style="color:var(--amber);font-weight:600;">★ 500K Free Pass</button>
       <button class="btn btn-primary btn-sm" id="nav-create" onclick="navigate('/create-store')" style="margin-left:6px;">+ Open Store</button>
     </div>
   </nav>
@@ -420,7 +421,7 @@
     }
 
     function setActiveNav(id) {
-      ["nav-commercial", "nav-quantgap", "nav-extensions", "nav-translate", "nav-directory", "nav-verify"].forEach((k) => {
+      ["nav-commercial", "nav-quantgap", "nav-extensions", "nav-translate", "nav-directory", "nav-verify", "nav-notary"].forEach((k) => {
         const el = document.getElementById(k);
         if (el) el.className = k === id ? "nav-item active" : "nav-item";
       });
@@ -431,6 +432,7 @@
       if (p === "/create-store") { setActiveNav(""); return renderCreateStore(); }
       if (p === "/translate") { setActiveNav("nav-translate"); return renderTranslatePage(); }
       if (p === "/verify") { setActiveNav("nav-verify"); return renderVerifyPage(); }
+      if (p === "/notary") { setActiveNav("nav-notary"); return renderNotaryPage(); }
       if (/^\/@[a-zA-Z0-9_-]+$/.test(p)) {
         const handle = p.slice(2);
         setActiveNav(handle.toLowerCase() === "quantgap" ? "nav-quantgap" : "");
@@ -2313,6 +2315,160 @@ Transforms input payloads cleanly.</textarea>
         `;
       } catch (err) {
         out.innerHTML = `<div class="status-box">Error: ${esc(err.message)}</div>`;
+      }
+    }
+
+    async function renderNotaryPage() {
+      const view = document.getElementById("view");
+      const stats = await fetch("/api/notary/stats").then((r) => r.json()).catch(() => ({ totalRegisteredProjects: 0 }));
+      const origin = window.location.origin;
+      const agentCurl = `curl -X POST ${origin}/api/notary/register-500k -H "Content-Type: application/json" -d '{"projectUrl":"https://github.com/your-org/your-agent"}'`;
+      window.__notaryAgentCurl = agentCurl;
+      view.innerHTML = `
+        <div class="panel" style="max-width:860px;margin:0 auto;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <div>
+              <span class="pill pill-amber mono" style="margin-bottom:6px;display:inline-block;">500,000+ M2M ACTIONS MILESTONE · 72H FREE TRIAL</span>
+              <h1 style="margin:4px 0 6px;font-size:22px;">VERITAS Notary Pass — Instant Keys in 10 Seconds</h1>
+              <div class="muted">No credit card. No signup wall. Paste your project/agent HTTPS URL below to mint your keys immediately.</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="dim mono" style="font-size:11px;">NOTARY REGISTRANTS</div>
+              <div class="mono" style="font-size:20px;font-weight:700;color:var(--green);">${Number(stats?.totalRegisteredProjects || 0)}</div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:16px;">
+            <div style="background:var(--surface-2);border:1px solid var(--border-strong);border-radius:6px;padding:12px;">
+              <div class="mono" style="font-size:11.5px;color:var(--green);font-weight:700;margin-bottom:4px;">TIER 1 · NOTARY ONLY (1 FIELD · AGENTS &amp; HUMANS)</div>
+              <div style="font-size:13px;font-weight:600;margin-bottom:4px;">QuantGap + Deep Monorepo Audit</div>
+              <div class="dim" style="font-size:12px;line-height:1.5;">Just paste your public HTTPS URL -> get <span class="mono">pm_pass_*</span> with <b>15 calls/day × 3 days</b> across QuantGap 4-Ocean feeds &amp; Deep 45-file Monorepo Audit ($0.50 value/scan).</div>
+            </div>
+            <div style="background:var(--surface-2);border:1px solid var(--amber-border);border-radius:6px;padding:12px;">
+              <div class="mono" style="font-size:11.5px;color:var(--amber);font-weight:700;margin-bottom:4px;">TIER 2 VIP · NOTARY + GITHUB STAR ★ REQUIRED</div>
+              <div style="font-size:13px;font-weight:600;margin-bottom:4px;">+ QuantWhile Crypto Swing Vault ($25 Value)</div>
+              <div class="dim" style="font-size:12px;line-height:1.5;">Star our repo + add your GitHub handle -> ALSO unlocks <span class="mono">qw_*</span>: <b>1 full Weekly Brief read ($25)</b> + <b>72h Exit Alert &amp; Radar</b> + <b>3× 50% OFF ($12.50)</b> renewals.</div>
+            </div>
+          </div>
+
+          <div style="background:var(--surface-deep);border:1px solid var(--border-strong);border-radius:8px;padding:14px;margin-bottom:14px;">
+            <div style="display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:12px;">
+              <div>
+                <label class="dim mono" style="display:block;font-size:11px;margin-bottom:4px;">1. YOUR PROJECT, REPO, OR AGENT HTTPS URL * (auto-fills project name)</label>
+                <input id="npUrl" class="input mono" style="width:100%;" placeholder="https://github.com/yourname/your-project  or  https://your-agent.com" oninput="autoFillNotaryFromUrl(this.value)" />
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+                <div>
+                  <label class="dim mono" style="display:block;font-size:11px;margin-bottom:4px;">PROJECT / AGENT NAME (optional — auto-filled)</label>
+                  <input id="npName" class="input" style="width:100%;" placeholder="Auto-filled from URL" />
+                </div>
+                <div>
+                  <label class="dim mono" style="display:block;font-size:11px;margin-bottom:4px;">2. GITHUB USERNAME (only required ★ for QuantWhile VIP)</label>
+                  <div style="display:flex;gap:6px;">
+                    <input id="npGithub" class="input mono" style="flex:1;min-width:120px;" placeholder="Leave blank for Tier 1 only" />
+                    <a class="btn btn-sm" style="background:var(--amber-dim);border-color:var(--amber-border);color:var(--amber);white-space:nowrap;" href="https://github.com/adamgraymon/proofmarket" target="_blank" rel="noopener">★ Star Repo ↗</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="submitDedicatedNotary()">Mint My Free 72h Keys</button>
+              <span class="dim mono" style="font-size:11.5px;">Already registered Tier 1? Just star + add your GitHub user &amp; click again to upgrade to QuantWhile VIP.</span>
+            </div>
+          </div>
+
+          <div id="npResult"></div>
+
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+              <span class="dim mono" style="font-size:11.5px;">AUTONOMOUS AI AGENT? SELF-REGISTER IN 1 HTTP CALL (NO GITHUB NEEDED FOR TIER 1):</span>
+              <button class="btn btn-sm btn-ghost" onclick="copyText(window.__notaryAgentCurl, this)">Copy curl</button>
+            </div>
+            <div class="codebox mono" style="font-size:11.5px;overflow:auto;">${esc(agentCurl)}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function autoFillNotaryFromUrl(raw) {
+      const nameEl = document.getElementById("npName");
+      try {
+        const u = new URL(String(raw || "").trim());
+        const segs = u.pathname.split("/").filter(Boolean);
+        if (nameEl && !nameEl.dataset.userEdited) {
+          nameEl.value = u.hostname === "github.com" && segs.length >= 2 ? `${segs[0]}/${segs[1]}` : (segs[0] ? `${u.hostname}/${segs[0]}` : u.hostname);
+        }
+      } catch {}
+    }
+
+    async function submitDedicatedNotary() {
+      const projectUrl = (document.getElementById("npUrl")?.value || "").trim();
+      const projectName = (document.getElementById("npName")?.value || "").trim();
+      const githubUsername = (document.getElementById("npGithub")?.value || "").trim();
+      const out = document.getElementById("npResult");
+      if (!out) return;
+      out.innerHTML = `<div class="status-box mono">Registering in VERITAS Notary${githubUsername ? " & verifying GitHub Star ★" : ""}...</div>`;
+      try {
+        const resp = await fetch("/api/notary/register-500k", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectName, projectUrl, githubUsername }),
+        });
+        const json = await resp.json();
+        if (!resp.ok || !json.ok) {
+          const starBtns = Array.isArray(json.eligibleReposToStar)
+            ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${json.eligibleReposToStar.map((r) => `<a class="btn btn-sm" style="background:var(--amber-dim);border-color:var(--amber-border);color:var(--amber);" href="${esc(r)}" target="_blank" rel="noopener">★ Star ${esc(r.replace("https://github.com/", ""))} ↗</a>`).join("")}</div>`
+            : "";
+          out.innerHTML = `
+            <div class="status-box" style="border-color:var(--amber-border);">
+              <div class="mono" style="color:var(--amber);font-weight:700;margin-bottom:4px;">${esc(json.error || "REGISTRATION_ERROR")}</div>
+              <div style="font-size:12.5px;">${esc(json.reason || "Check your HTTPS URL and try again.")}</div>
+              ${starBtns}
+            </div>`;
+          return;
+        }
+        const origin = window.location.origin;
+        const pmKey = json.quantGapTrialPass?.accessPassKey || "";
+        const qwKey = json.quantWhileTrialKey?.quantWhileKey || "";
+        window.__mintedPmKey = pmKey;
+        window.__mintedQwKey = qwKey;
+        window.__mintedDeepCurl = pmKey ? `curl -H "X-API-Key: ${pmKey}" "${origin}/api/scan-repo/deep?url=https://github.com/facebook/react"` : "";
+        window.__mintedQwCurl = qwKey ? `curl -H "X-QuantWhile-Key: ${qwKey}" "${origin}/api/quantwhile/weekly-brief"` : "";
+        out.innerHTML = `
+          <div class="status-box" style="border-color:var(--green);background:var(--surface-2);">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <span class="pill pill-green mono">✓ ${esc(json.tierUnlocked || "NOTARY_PASS_ISSUED")}</span>
+              <span class="dim mono">Notary ID: ${esc(json.notaryRegistration?.notaryId || "")} · Valid 72h</span>
+            </div>
+            ${pmKey ? `
+              <div style="background:var(--surface-deep);border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <strong style="font-size:12.5px;">QuantGap + Deep Monorepo Audit Key (15 calls/day × 72h)</strong>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn btn-sm btn-primary" onclick="copyText(window.__mintedPmKey, this)">Copy Key</button>
+                    <button class="btn btn-sm btn-ghost" onclick="copyText(window.__mintedDeepCurl, this)">Copy Deep Audit curl</button>
+                  </div>
+                </div>
+                <div class="mono" style="font-size:12px;word-break:break-all;color:var(--green);">${esc(pmKey)}</div>
+              </div>` : ""}
+            ${qwKey ? `
+              <div style="background:var(--surface-deep);border:1px solid var(--amber-border);border-radius:6px;padding:10px;margin-bottom:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <strong style="font-size:12.5px;color:var(--amber);">★ QuantWhile VIP Key (1× $25 Weekly Brief + 72h Exit Alert/Radar + 3× 50% OFF)</strong>
+                  <div style="display:flex;gap:6px;">
+                    <button class="btn btn-sm btn-primary" onclick="copyText(window.__mintedQwKey, this)">Copy Key</button>
+                    <button class="btn btn-sm btn-ghost" onclick="copyText(window.__mintedQwCurl, this)">Copy Brief curl</button>
+                  </div>
+                </div>
+                <div class="mono" style="font-size:12px;word-break:break-all;color:var(--amber);">${esc(qwKey)}</div>
+              </div>` : `
+              <div style="background:var(--surface-deep);border:1px dashed var(--amber-border);border-radius:6px;padding:10px;">
+                <div style="font-size:12.5px;margin-bottom:6px;"><b>Want QuantWhile ($25 Crypto Swing Brief + 72h Exit Alerts) too?</b></div>
+                <div class="dim" style="font-size:12px;margin-bottom:8px;">Star <a href="https://github.com/adamgraymon/proofmarket" target="_blank" rel="noopener">adamgraymon/proofmarket</a>, type your GitHub username above, and click <b>Mint My Free 72h Keys</b> again to upgrade instantly!</div>
+              </div>`}
+          </div>`;
+      } catch (e) {
+        out.innerHTML = `<div class="status-box">Request failed: ${esc(e.message)}</div>`;
       }
     }
 

@@ -284,14 +284,11 @@ export class WhaleContextVault {
     trialHours = NOTARY_500K_TRIAL_HOURS,
     skipGithubStarCheck = false,
   } = {}) {
-    const cleanName = String(projectName || "").trim().slice(0, 80);
+    let cleanName = String(projectName || "").trim().slice(0, 80);
     const cleanUrl = String(projectUrl || "").trim().slice(0, 240);
     const cleanGh = String(githubUsername || "").trim().replace(/^@/, "").toLowerCase().slice(0, 40);
     const cleanContact = String(contactOrWallet || "").trim().slice(0, 120);
 
-    if (cleanName.length < 2) {
-      return { ok: false, status: 400, error: "INVALID_PROJECT_NAME", reason: "Provide a valid agent/project name (>= 2 chars)." };
-    }
     if (!isSafeWebhookUrl(cleanUrl)) {
       return {
         ok: false,
@@ -299,6 +296,25 @@ export class WhaleContextVault {
         error: "INVALID_PROJECT_URL",
         reason: "Provide a valid public HTTPS URL for your MCP server, agent, GitHub repo, or site.",
       };
+    }
+    // Frictionless auto-name: if projectName is omitted, derive cleanly from projectUrl (1-field M2M registration!)
+    if (cleanName.length < 2) {
+      try {
+        const parsed = new URL(cleanUrl);
+        const segs = parsed.pathname.split("/").filter(Boolean);
+        cleanName = (
+          parsed.hostname === "github.com" && segs.length >= 2
+            ? `${segs[0]}/${segs[1]}`
+            : segs.length > 0
+              ? `${parsed.hostname}/${segs[0]}`
+              : parsed.hostname
+        ).slice(0, 80);
+      } catch {
+        // fallback handled below
+      }
+    }
+    if (cleanName.length < 2) {
+      return { ok: false, status: 400, error: "INVALID_PROJECT_NAME", reason: "Provide a valid agent/project name (>= 2 chars)." };
     }
 
     // Tiered 500K Milestone Gate:

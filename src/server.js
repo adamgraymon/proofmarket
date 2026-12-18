@@ -666,6 +666,7 @@ export async function createProofMarketServer({
           singleAccept.extra.tier = pricing.tier;
           singleAccept.extra.loyaltyDiscountApplied = pricing.discountApplied;
           singleAccept.extra.loyalty50PctOffNext3RenewalsUsdc = 12.5;
+          singleAccept.extra.notary500kVipTrial = `${baseUrl}/notary (POST /api/notary/register-500k with projectUrl + starred githubUsername)`;
         }
         const challenge = {
           ...rawChallenge,
@@ -974,6 +975,8 @@ export async function createProofMarketServer({
             quantgapHallOfProof: `${baseUrl}/api/quantgap/hall-of-proof`,
             quantWhileMuseum: `${baseUrl}/api/quantwhile/museum`,
             quantWhileWeeklyBrief: `${baseUrl}/api/quantwhile/weekly-brief`,
+            notary500kFreeTrialUi: `${baseUrl}/notary`,
+            notary500kFreeTrialApi: `${baseUrl}/api/notary/register-500k`,
             x402UsdcFulfillApi: `${baseUrl}/api/x402/fulfill`,
             erc8183EscrowPrepareApi: `${baseUrl}/api/escrow/prepare`,
             erc8183EscrowVerifyApi: `${baseUrl}/api/escrow/verify`,
@@ -1789,6 +1792,7 @@ export async function createProofMarketServer({
           ["/", "1.0"],
           ["/scan", "0.98"],
           ["/translate", "0.97"],
+          ["/notary", "0.97"],
           ["/create-store", "0.95"],
           ["/verify", "0.95"],
           ["/api/extensions", "0.96"],
@@ -1858,6 +1862,9 @@ export async function createProofMarketServer({
           `- VERITAS Public Directory (No Resale): GET ${baseUrl}/api/directory`,
           `- ProofMarket Red Team Scorecard (40/40 · 100% Promise Coverage): GET ${baseUrl}/api/proofs/scorecard`,
           `- Zero-Install Pre-Download Repo & AI Extension Scanner: GET ${baseUrl}/scan?url=https://github.com/owner/repo · POST ${baseUrl}/api/scan-repo`,
+          `- Deep Monorepo & Supply-Chain Audit ($0.50 x402 or free 72h Notary Pass): GET ${baseUrl}/api/scan-repo/deep?url=https://github.com/owner/repo`,
+          `- 500K Milestone 72h Free Trial Gate (1-field Notary Pass for QuantGap+Deep Audit; add GitHub Star for QuantWhile VIP): GET ${baseUrl}/notary · POST ${baseUrl}/api/notary/register-500k (body: {"projectUrl":"https://...","githubUsername":"optional-for-quantwhile"})`,
+          `- QuantWhile Black-Box Crypto (BTC/ETH) Swing Museum & Brief: GET ${baseUrl}/api/quantwhile/museum · GET ${baseUrl}/api/quantwhile/weekly-brief`,
           `- Offline Ed25519 Acta Verifier: POST ${baseUrl}/api/verify-acta`,
           "",
           "## Active Verified Commercial Stores",
@@ -2595,13 +2602,14 @@ export async function createProofMarketServer({
         return sendJson(res, 200, engine.buildStoreAgentCard(store, baseUrl));
       }
 
-      // SPA routes: /, /@:handle, /create-store, /verify, /translate
+      // SPA routes: /, /@:handle, /create-store, /verify, /translate, /notary
       if (
         req.method === "GET" &&
         (url.pathname === "/" ||
           url.pathname === "/create-store" ||
           url.pathname === "/verify" ||
           url.pathname === "/translate" ||
+          url.pathname === "/notary" ||
           /^\/@[a-zA-Z0-9_-]+$/.test(url.pathname))
       ) {
         metrics.record(url.pathname === "/translate" ? "translatorViews" : "storefrontViews", { isOperatorTest });

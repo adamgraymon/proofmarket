@@ -278,17 +278,19 @@ test("500K Milestone Notary Gate: Notary-only -> QuantGap/Deep (15/day); Notary 
       body: JSON.stringify(makeSampleBundle()),
     });
 
-    // 1. Tier 1: Notary-only (NO GitHub username) -> 201 Created: QuantGap/Deep (15/day), NO QuantWhile!
+    // 1. Tier 1: Frictionless 1-field Notary-only registration (ONLY projectUrl -> auto-fills projectName, NO GitHub Star) -> 201 Created
+    const notaryHtml = await fetch(`${base}/notary`);
+    assert.equal(notaryHtml.status, 200);
     const okNoGh = await fetch(`${base}/api/notary/register-500k`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.10" },
       body: JSON.stringify({
-        projectName: "FastAgent",
         projectUrl: "https://fastagent.example.com",
       }),
     });
     assert.equal(okNoGh.status, 201);
     const noGhJson = await okNoGh.json();
+    assert.equal(noGhJson.notaryRegistration.projectName, "fastagent.example.com");
     assert.equal(noGhJson.tierUnlocked, "TIER_1_NOTARY_QUANTGAP_ONLY");
     assert.equal(noGhJson.conditionsVerified.notaryRegistered, true);
     assert.equal(noGhJson.conditionsVerified.githubStarVerified, false);
