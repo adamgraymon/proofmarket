@@ -51,6 +51,15 @@ import {
 import { ProofMarketStoreEngine } from "./storeEngine.js";
 import { WhaleContextVault } from "./whaleContextVault.js";
 import {
+  buildSignedFinOpsStatement,
+  formatFinOpsStatementCsv,
+} from "./macaroonFinops.js";
+import {
+  DEEP_STACK_MAX_SERVERS,
+  FREE_STACK_MAX_SERVERS,
+  auditMcpStack,
+} from "./mcpStackDoctor.js";
+import {
   ERC8183_ESCROW_CONTRACT_BASE,
   ERC8183_MIN_ORDER_USDC,
   buildErc8183EscrowOrderPlan,
@@ -105,7 +114,7 @@ function extractAccessPassKey(req, bodyOrArgs = {}) {
   const fromApiKeyHdr = String(req?.headers?.["x-api-key"] || "").trim();
   if (fromApiKeyHdr) return fromApiKeyHdr;
   const rawAuth = String(req?.headers?.authorization || "").trim();
-  const bearerMatch = rawAuth.match(/^Bearer\s+(pm_pass_[A-Za-z0-9_-]+)$/i);
+  const bearerMatch = rawAuth.match(/^Bearer\s+((?:pm_pass_|pm_mac_)[A-Za-z0-9_.-]+)$/i);
   if (bearerMatch) return bearerMatch[1];
   return "";
 }
@@ -182,9 +191,12 @@ export async function createProofMarketServer({
       return { ...quote, status: 402 };
     }
 
-    // Mode A: Prepaid Agent Pass (pm_pass_* denominated in balanceMicroUsdc)
+    // Mode A: Prepaid Agent Pass or Attenuated Macaroon (pm_pass_* / pm_mac_* denominated in balanceMicroUsdc)
     if (cleanPass) {
-      const passCheck = await x402Ledger.consumeAccessPass(cleanPass, cleanHandle, { costMicroUsdc: productCostMicro });
+      const passCheck = await x402Ledger.consumeAccessPass(cleanPass, cleanHandle, {
+        costMicroUsdc: productCostMicro,
+        requestedRoute: `/api/x402/fulfill/${productId}`,
+      });
       if (!passCheck.ok) return passCheck;
       metrics.record("passRedemptionsCount", { isOperatorTest });
       const { deliverable, deliverableSha256 } = await buildUnlockedProductDeliverable(product, { fetchImpl });
@@ -885,6 +897,112 @@ export async function createProofMarketServer({
         return sendJson(res, 200, stats);
       }
 
+      if (req.method === "POST" && (url.pathname === "/api/x402/attenuate" || url.pathname === "/api/macaroons/attenuate")) {
+        if (!enforceRateLimit("x402-attenuate", 30, 5 * 60_000)) return;
+        const body = await readJsonBody(req);
+        const parentToken = extractAccessPassKey(req, body) || String(body?.parentToken || "").trim();
+        if (!parentToken) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: "MISSING_PARENT_TOKEN",
+            reason: "Provide parentToken (pm_pass_* or pm_mac_*) in body or X-API-Key header.",
+          });
+        }
+        const minted = await x402Ledger.mintAttenuatedMacaroon({
+          parentToken,
+          maxMicroUsdc: body?.maxMicroUsdc ?? (body?.maxUsdc ? Math.round(Number(body.maxUsdc) * 1e6) : undefined),
+          allowedRoutes: body?.allowedRoutes || ["*"],
+          expiresAtMs: body?.expiresAtMs || (body?.ttlMinutes ? Date.now() + Number(body.ttlMinutes) * 60_000 : undefined),
+          delegateLabel: body?.delegateLabel || "",
+        });
+        return sendJson(res, minted.ok ? 201 : minted.status || 400, minted);
+      }
+
+      if (req.method === "GET" && (url.pathname === "/api/x402/receipts" || url.pathname === "/api/finops/receipts")) {
+        if (!enforceRateLimit("finops-receipts", 30, 5 * 60_000)) return;
+        const passKey = extractAccessPassKey(req, { accessPassKey: url.searchParams.get("passKey") || "" });
+        const txHash = String(url.searchParams.get("txHash") || "").trim();
+        const payerAddress = String(url.searchParams.get("payerAddress") || "").trim();
+        const format = String(url.searchParams.get("format") || "json").trim().toLowerCase();
+        if (!passKey && !txHash && !payerAddress) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: "MISSING_RECEIPT_FILTER",
+            reason: "Pass X-API-Key: pm_pass_* (or pm_mac_*), ?txHash=0x..., or ?payerAddress=0x... to download your FREE Ed25519-signed FinOps accounting statement.",
+            usage: {
+              json: `${baseUrl}/api/x402/receipts?txHash=0x...&format=json`,
+              csv: `${baseUrl}/api/x402/receipts?txHash=0x...&format=csv`,
+            },
+          });
+        }
+        const receipts = await x402Ledger.listFinOpsReceipts({
+          passKey,
+          txHash,
+          payerAddress,
+          limit: Number(url.searchParams.get("limit") || 100),
+        });
+        const envelope = buildSignedFinOpsStatement({
+          receipts,
+          filter: {
+            byPassKey: Boolean(passKey),
+            txHash: txHash || null,
+            payerAddress: payerAddress ? payerAddress.toLowerCase() : null,
+          },
+          seedSecret: process.env.PROOFMARKET_VAULT_KEY || process.env.UPSTASH_REDIS_REST_TOKEN || "",
+        });
+        if (format === "csv") {
+          const csv = formatFinOpsStatementCsv(envelope);
+          res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": `attachment; filename="proofmarket-finops-statement-${new Date().toISOString().slice(0, 10)}.csv"`,
+          });
+          return res.end(csv);
+        }
+        return sendJson(res, 200, envelope);
+      }
+
+      if (req.method === "POST" && (url.pathname === "/api/audit-mcp-config" || url.pathname === "/api/stack-doctor")) {
+        if (!enforceRateLimit("audit-mcp-config", 20, 5 * 60_000)) return;
+        metrics.record("repoScansCount", { isOperatorTest });
+        const body = await readJsonBody(req);
+        const configInput = body?.mcpConfig ?? body?.config ?? body?.mcpServers ?? body?.servers ?? body;
+        const accessPassKey = extractAccessPassKey(req, body);
+        let maxServers = FREE_STACK_MAX_SERVERS;
+        let deepMode = false;
+        let passInfo = null;
+        if (accessPassKey) {
+          const passCheck = await x402Ledger.consumeAccessPass(accessPassKey, "quantgap", {
+            costMicroUsdc: 50_000,
+            requestedRoute: "/api/audit-mcp-config",
+          });
+          if (!passCheck.ok) {
+            return sendJson(res, passCheck.status || 403, passCheck);
+          }
+          maxServers = DEEP_STACK_MAX_SERVERS;
+          deepMode = true;
+          passInfo = {
+            tier: passCheck.tier,
+            remainingMicroUsdc: passCheck.remainingMicroUsdc,
+            ...(passCheck.macaroonDelegation ? { macaroonDelegation: passCheck.macaroonDelegation } : {}),
+          };
+        }
+        const report = await auditMcpStack({
+          configInput,
+          maxServers,
+          deepMode,
+          fetchImpl,
+        });
+        if (!report.ok) {
+          return sendJson(res, 400, report);
+        }
+        return sendJson(res, 200, {
+          ...report,
+          tierMode: deepMode ? "FULL_STACK_DEEP_AUDIT" : "FREE_3_MCP_DOCTOR",
+          ...(passInfo ? { accessPassStatus: passInfo } : {}),
+        });
+      }
+
       if (req.method === "POST" && (url.pathname === "/api/notary/register-500k" || url.pathname === "/api/milestone-500k/claim")) {
         if (!enforceRateLimit("notary-500k-claim", 10, 15 * 60_000)) return;
         const body = await readJsonBody(req);
@@ -977,6 +1095,10 @@ export async function createProofMarketServer({
             quantWhileWeeklyBrief: `${baseUrl}/api/quantwhile/weekly-brief`,
             notary500kFreeTrialUi: `${baseUrl}/notary`,
             notary500kFreeTrialApi: `${baseUrl}/api/notary/register-500k`,
+            mcpStackDoctorUi: `${baseUrl}/audit-stack`,
+            mcpStackDoctorApi: `${baseUrl}/api/audit-mcp-config`,
+            macaroonAttenuateApi: `${baseUrl}/api/x402/attenuate`,
+            finOpsSignedReceiptsApi: `${baseUrl}/api/x402/receipts`,
             x402UsdcFulfillApi: `${baseUrl}/api/x402/fulfill`,
             erc8183EscrowPrepareApi: `${baseUrl}/api/escrow/prepare`,
             erc8183EscrowVerifyApi: `${baseUrl}/api/escrow/verify`,
@@ -1211,7 +1333,10 @@ export async function createProofMarketServer({
         let paymentResponseV2Header = "";
 
         if (cleanPass) {
-          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: MICRO_COST_UNITS });
+          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", {
+            costMicroUsdc: MICRO_COST_UNITS,
+            requestedRoute: "/api/quantgap/micro/crypto-funding",
+          });
           if (!passCheck.ok) {
             if (passCheck.status === 402) {
               metrics.recordX402PaywallHit({
@@ -1490,7 +1615,10 @@ export async function createProofMarketServer({
         let paymentResponseV2Header = "";
 
         if (cleanPass) {
-          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: MICRO_COST_UNITS });
+          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", {
+            costMicroUsdc: MICRO_COST_UNITS,
+            requestedRoute: "/api/quantgap/micro/hyperliquid-whales",
+          });
           if (!passCheck.ok) {
             if (passCheck.status === 402) {
               metrics.recordX402PaywallHit({
@@ -1792,6 +1920,7 @@ export async function createProofMarketServer({
           ["/", "1.0"],
           ["/scan", "0.98"],
           ["/translate", "0.97"],
+          ["/audit-stack", "0.98"],
           ["/notary", "0.97"],
           ["/create-store", "0.95"],
           ["/verify", "0.95"],
@@ -1863,6 +1992,9 @@ export async function createProofMarketServer({
           `- ProofMarket Red Team Scorecard (40/40 · 100% Promise Coverage): GET ${baseUrl}/api/proofs/scorecard`,
           `- Zero-Install Pre-Download Repo & AI Extension Scanner: GET ${baseUrl}/scan?url=https://github.com/owner/repo · POST ${baseUrl}/api/scan-repo`,
           `- Deep Monorepo & Supply-Chain Audit ($0.50 x402 or free 72h Notary Pass): GET ${baseUrl}/api/scan-repo/deep?url=https://github.com/owner/repo`,
+          `- MCP Stack Doctor & Lethal Trifecta Detector (FREE up to 3 MCPs; 25 with Notary Pass): GET ${baseUrl}/audit-stack · POST ${baseUrl}/api/audit-mcp-config`,
+          `- Cryptographic Macaroons (Multi-Hop Spend Attenuation pm_mac_*): POST ${baseUrl}/api/x402/attenuate`,
+          `- FREE Ed25519-Signed FinOps Accounting Statements (JSON & CSV): GET ${baseUrl}/api/x402/receipts?format=json|csv`,
           `- 500K Milestone 72h Free Trial Gate (1-field Notary Pass for QuantGap+Deep Audit; add GitHub Star for QuantWhile VIP): GET ${baseUrl}/notary · POST ${baseUrl}/api/notary/register-500k (body: {"projectUrl":"https://...","githubUsername":"optional-for-quantwhile"})`,
           `- QuantWhile Black-Box Crypto (BTC/ETH) Swing Museum & Brief: GET ${baseUrl}/api/quantwhile/museum · GET ${baseUrl}/api/quantwhile/weekly-brief`,
           `- Offline Ed25519 Acta Verifier: POST ${baseUrl}/api/verify-acta`,
@@ -2095,7 +2227,10 @@ export async function createProofMarketServer({
         let settlementMode = "";
         let paymentReceipt = null;
         if (cleanPass) {
-          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", { costMicroUsdc: DEEP_PASS_COST_MICRO });
+          const passCheck = await x402Ledger.consumeAccessPass(cleanPass, "quantgap", {
+            costMicroUsdc: DEEP_PASS_COST_MICRO,
+            requestedRoute: "/api/scan-repo/deep",
+          });
           if (!passCheck.ok) return sendJson(res, passCheck.status || 402, passCheck);
           metrics.record("passRedemptionsCount", { isOperatorTest });
           settlementMode = `PREPAID_${passCheck.tier}_DEEP_AUDIT`;
@@ -2447,6 +2582,41 @@ export async function createProofMarketServer({
         metrics.record(`store:${handle}:mcp`, { isOperatorTest });
         const rpc = await readJsonBody(req);
         if (
+          handle === "trustgate" &&
+          rpc?.method === "tools/call" &&
+          rpc?.params?.name === "audit_my_mcp_stack_free"
+        ) {
+          metrics.record("repoScansCount", { isOperatorTest });
+          const args = rpc?.params?.arguments || {};
+          const accessPassKey = extractAccessPassKey(req, args);
+          let maxServers = FREE_STACK_MAX_SERVERS;
+          let deepMode = false;
+          if (accessPassKey) {
+            const passCheck = await x402Ledger.consumeAccessPass(accessPassKey, "quantgap", {
+              costMicroUsdc: 50_000,
+              requestedRoute: "/api/audit-mcp-config",
+            });
+            if (passCheck.ok) {
+              maxServers = DEEP_STACK_MAX_SERVERS;
+              deepMode = true;
+            }
+          }
+          const report = await auditMcpStack({
+            configInput: args.mcpConfig ?? args.config ?? args,
+            maxServers,
+            deepMode,
+            fetchImpl,
+          });
+          return sendJson(res, 200, {
+            jsonrpc: "2.0",
+            id: rpc?.id ?? null,
+            result: {
+              content: [{ type: "text", text: JSON.stringify(report, null, 2) }],
+              structuredContent: report,
+            },
+          });
+        }
+        if (
           handle === "quantgap" &&
           rpc?.method === "tools/call" &&
           rpc?.params?.name === "detect_live_market_gap_alert_free"
@@ -2473,6 +2643,41 @@ export async function createProofMarketServer({
           });
         }
         if (
+          handle === "trustgate" &&
+          rpc?.method === "tools/call" &&
+          rpc?.params?.name === "audit_my_mcp_stack_free"
+        ) {
+          metrics.record("repoScansCount", { isOperatorTest });
+          const args = rpc?.params?.arguments || {};
+          const accessPassKey = extractAccessPassKey(req, args);
+          let maxServers = FREE_STACK_MAX_SERVERS;
+          let deepMode = false;
+          if (accessPassKey) {
+            const passCheck = await x402Ledger.consumeAccessPass(accessPassKey, "quantgap", {
+              costMicroUsdc: 50_000,
+              requestedRoute: "/api/audit-mcp-config",
+            });
+            if (passCheck.ok) {
+              maxServers = DEEP_STACK_MAX_SERVERS;
+              deepMode = true;
+            }
+          }
+          const report = await auditMcpStack({
+            configInput: args.mcpConfig ?? args.config ?? args,
+            maxServers,
+            deepMode,
+            fetchImpl,
+          });
+          return sendJson(res, 200, {
+            jsonrpc: "2.0",
+            id: rpc?.id ?? null,
+            result: {
+              content: [{ type: "text", text: JSON.stringify(report, null, 2) }],
+              structuredContent: report,
+            },
+          });
+        }
+        if (
           handle === "quantgap" &&
           rpc?.method === "tools/call" &&
           rpc?.params?.name === "get_quantgap_hall_of_proof_free"
@@ -2492,6 +2697,41 @@ export async function createProofMarketServer({
             result: {
               content: [{ type: "text", text: JSON.stringify(museum, null, 2) }],
               structuredContent: museum,
+            },
+          });
+        }
+        if (
+          handle === "trustgate" &&
+          rpc?.method === "tools/call" &&
+          rpc?.params?.name === "audit_my_mcp_stack_free"
+        ) {
+          metrics.record("repoScansCount", { isOperatorTest });
+          const args = rpc?.params?.arguments || {};
+          const accessPassKey = extractAccessPassKey(req, args);
+          let maxServers = FREE_STACK_MAX_SERVERS;
+          let deepMode = false;
+          if (accessPassKey) {
+            const passCheck = await x402Ledger.consumeAccessPass(accessPassKey, "quantgap", {
+              costMicroUsdc: 50_000,
+              requestedRoute: "/api/audit-mcp-config",
+            });
+            if (passCheck.ok) {
+              maxServers = DEEP_STACK_MAX_SERVERS;
+              deepMode = true;
+            }
+          }
+          const report = await auditMcpStack({
+            configInput: args.mcpConfig ?? args.config ?? args,
+            maxServers,
+            deepMode,
+            fetchImpl,
+          });
+          return sendJson(res, 200, {
+            jsonrpc: "2.0",
+            id: rpc?.id ?? null,
+            result: {
+              content: [{ type: "text", text: JSON.stringify(report, null, 2) }],
+              structuredContent: report,
             },
           });
         }
@@ -2602,7 +2842,7 @@ export async function createProofMarketServer({
         return sendJson(res, 200, engine.buildStoreAgentCard(store, baseUrl));
       }
 
-      // SPA routes: /, /@:handle, /create-store, /verify, /translate, /notary
+      // SPA routes: /, /@:handle, /create-store, /verify, /translate, /notary, /audit-stack
       if (
         req.method === "GET" &&
         (url.pathname === "/" ||
@@ -2610,6 +2850,7 @@ export async function createProofMarketServer({
           url.pathname === "/verify" ||
           url.pathname === "/translate" ||
           url.pathname === "/notary" ||
+          url.pathname === "/audit-stack" ||
           /^\/@[a-zA-Z0-9_-]+$/.test(url.pathname))
       ) {
         metrics.record(url.pathname === "/translate" ? "translatorViews" : "storefrontViews", { isOperatorTest });

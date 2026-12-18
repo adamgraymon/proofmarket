@@ -345,6 +345,7 @@
       <button class="nav-item" id="nav-quantgap" onclick="navigate('/@quantgap')">/@quantgap</button>
       <button class="nav-item" id="nav-extensions" onclick="showExtensionsTab()">Local Extensions</button>
       <button class="nav-item" id="nav-translate" onclick="navigate('/translate')">Cross-AI Translator</button>
+      <button class="nav-item" id="nav-stack" onclick="navigate('/audit-stack')">MCP Stack Doctor</button>
       <button class="nav-item" id="nav-directory" onclick="showDirectoryTab()">Public Directory</button>
       <button class="nav-item" id="nav-verify" onclick="navigate('/verify')">Verify Proofs</button>
       <button class="nav-item" id="nav-notary" onclick="navigate('/notary')" style="color:var(--amber);font-weight:600;">★ 500K Free Pass</button>
@@ -421,7 +422,7 @@
     }
 
     function setActiveNav(id) {
-      ["nav-commercial", "nav-quantgap", "nav-extensions", "nav-translate", "nav-directory", "nav-verify", "nav-notary"].forEach((k) => {
+      ["nav-commercial", "nav-quantgap", "nav-extensions", "nav-translate", "nav-stack", "nav-directory", "nav-verify", "nav-notary"].forEach((k) => {
         const el = document.getElementById(k);
         if (el) el.className = k === id ? "nav-item active" : "nav-item";
       });
@@ -433,6 +434,7 @@
       if (p === "/translate") { setActiveNav("nav-translate"); return renderTranslatePage(); }
       if (p === "/verify") { setActiveNav("nav-verify"); return renderVerifyPage(); }
       if (p === "/notary") { setActiveNav("nav-notary"); return renderNotaryPage(); }
+      if (p === "/audit-stack") { setActiveNav("nav-stack"); return renderStackDoctorPage(); }
       if (/^\/@[a-zA-Z0-9_-]+$/.test(p)) {
         const handle = p.slice(2);
         setActiveNav(handle.toLowerCase() === "quantgap" ? "nav-quantgap" : "");
@@ -2469,6 +2471,178 @@ Transforms input payloads cleanly.</textarea>
           </div>`;
       } catch (e) {
         out.innerHTML = `<div class="status-box">Request failed: ${esc(e.message)}</div>`;
+      }
+    }
+
+    function renderStackDoctorPage() {
+      const view = document.getElementById("view");
+      view.innerHTML = `
+        <div class="panel" style="max-width:920px;margin:0 auto;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <div>
+              <span class="pill pill-green mono" style="margin-bottom:6px;display:inline-block;">PRIVACY-FIRST · SECRETS SCRUBBED LOCALLY IN BROWSER</span>
+              <h1 style="margin:4px 0 6px;font-size:22px;">MCP Stack Doctor &amp; Lethal Trifecta Auditor</h1>
+              <div class="muted">Paste your <span class="mono">claude_desktop_config.json</span>, <span class="mono">.cursor/mcp.json</span>, or list of installed MCP servers. We scrub all <span class="mono">env</span> secrets <b>locally in your browser before sending</b>, resolve npm/PyPI packages to GitHub repos, audit every repo pre-download, and flag Simon Willison's Lethal Trifecta.</div>
+            </div>
+            <button class="btn btn-sm btn-ghost" onclick="loadSampleMcpStack()">Load Sample Config</button>
+          </div>
+
+          <div style="background:var(--surface-deep);border:1px solid var(--border-strong);border-radius:8px;padding:12px;margin-bottom:12px;">
+            <textarea id="sdConfigInput" class="input mono" rows="9" style="width:100%;font-size:12px;line-height:1.45;resize:vertical;" placeholder='Paste your mcpServers JSON or one package/URL per line, e.g.:
+{
+  "mcpServers": {
+    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/docs"] },
+    "browser": { "command": "npx", "args": ["-y", "@playwright/mcp"] }
+  }
+}'></textarea>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+              <button class="btn btn-primary" onclick="runMcpStackAudit()">Audit My Installed MCPs</button>
+              <input id="sdPassKey" class="input mono" style="flex:1;min-width:220px;font-size:12px;padding:6px 10px;" placeholder="Optional pm_pass_* / pm_mac_* (unlocks up to 25 MCPs)" />
+              <a class="btn btn-sm" style="background:var(--amber-dim);border-color:var(--amber-border);color:var(--amber);" onclick="navigate('/notary');return false;" href="/notary">★ Free 72h Pass</a>
+            </div>
+            <div id="sdLocalScrubNote" class="dim mono" style="font-size:11.5px;margin-top:8px;">Free tier audits up to 3 MCPs instantly. All env secret values are redacted locally in JS before leaving your browser.</div>
+          </div>
+
+          <div id="sdOutput"></div>
+        </div>
+      `;
+    }
+
+    function loadSampleMcpStack() {
+      const el = document.getElementById("sdConfigInput");
+      if (!el) return;
+      el.value = JSON.stringify({
+        mcpServers: {
+          filesystem: {
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-filesystem", "/Users/dev/projects"],
+          },
+          playwright: {
+            command: "npx",
+            args: ["-y", "@playwright/mcp"],
+          },
+          veritas: {
+            url: "https://own-adam.onrender.com/mcp",
+          },
+        },
+      }, null, 2);
+    }
+
+    function scrubMcpConfigSecretsLocally(rawText) {
+      let scrubbedCount = 0;
+      const trimmed = String(rawText || "").trim();
+      if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+        return { payload: trimmed, scrubbedCount };
+      }
+      try {
+        const parsed = JSON.parse(trimmed);
+        const walk = (node) => {
+          if (!node || typeof node !== "object") return;
+          if (node.env && typeof node.env === "object" && !Array.isArray(node.env)) {
+            for (const k of Object.keys(node.env)) {
+              const v = String(node.env[k] ?? "");
+              if (v && !v.startsWith("[REDACTED")) {
+                node.env[k] = "[REDACTED_LOCALLY_IN_BROWSER]";
+                scrubbedCount++;
+              }
+            }
+          }
+          if (node.headers && typeof node.headers === "object" && !Array.isArray(node.headers)) {
+            for (const k of Object.keys(node.headers)) {
+              if (/auth|key|token|cookie/i.test(k) && node.headers[k]) {
+                node.headers[k] = "[REDACTED_LOCALLY_IN_BROWSER]";
+                scrubbedCount++;
+              }
+            }
+          }
+          for (const val of Object.values(node)) {
+            if (val && typeof val === "object") walk(val);
+          }
+        };
+        walk(parsed);
+        return { payload: parsed, scrubbedCount };
+      } catch {
+        return { payload: trimmed, scrubbedCount };
+      }
+    }
+
+    async function runMcpStackAudit() {
+      const raw = document.getElementById("sdConfigInput")?.value || "";
+      const passKey = (document.getElementById("sdPassKey")?.value || "").trim();
+      const note = document.getElementById("sdLocalScrubNote");
+      const out = document.getElementById("sdOutput");
+      if (!out) return;
+      if (!raw.trim()) {
+        out.innerHTML = `<div class="status-box">Paste your mcp.json or click <b>Load Sample Config</b> above.</div>`;
+        return;
+      }
+      const { payload, scrubbedCount } = scrubMcpConfigSecretsLocally(raw);
+      if (note) {
+        note.innerHTML = scrubbedCount > 0
+          ? `<span style="color:var(--green);">✓ Local browser scrubber redacted <b>${scrubbedCount}</b> env/header secret(s) BEFORE transmission (warning: avoid storing plaintext secrets in mcp.json!).</span>`
+          : `✓ Local privacy check passed (0 raw env secrets left your browser). Auditing packages &amp; GitHub repos...`;
+      }
+      out.innerHTML = `<div class="status-box mono">Resolving npm/PyPI packages → GitHub repos &amp; running pre-download VERITAS static scans...</div>`;
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if (passKey) headers["X-API-Key"] = passKey;
+        const resp = await fetch("/api/audit-mcp-config", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ mcpConfig: payload }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          out.innerHTML = `<div class="status-box" style="border-color:var(--amber-border);"><b class="mono">${esc(data.error || "AUDIT_ERROR")}</b>: ${esc(data.reason || "Check input.")}</div>`;
+          return;
+        }
+        const badgeCls = data.overallStatus === "DANGER" ? "pill-red" : data.overallStatus === "REVIEW" ? "pill-amber" : "pill-green";
+        const iconOf = (s) => s === "DANGER" ? "🔴" : s === "REVIEW" ? "🟡" : "🟢";
+        const cards = (data.servers || []).map((srv) => {
+          const sCls = srv.status === "DANGER" ? "pill-red" : srv.status === "REVIEW" ? "pill-amber" : "pill-green";
+          const cfgItems = (srv.configFindings || []).map((f) => `<div style="font-size:12px;margin-top:4px;"><span class="pill ${f.severity === "CRITICAL" ? "pill-red" : "pill-amber"} mono">${esc(f.ruleId)}</span> ${esc(f.message)}</div>`).join("");
+          const repoItems = (srv.repoAuditSummary?.topFindings || []).map((f) => `<div style="font-size:12px;margin-top:4px;"><span class="pill pill-amber mono">${esc(f.ruleId)}</span> <span class="mono dim">${esc(f.file || "")}</span> — ${esc(f.message)}</div>`).join("");
+          return `
+            <div class="card" style="margin-bottom:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <div>
+                  <strong style="font-size:14px;">${iconOf(srv.status)} ${esc(srv.serverName)}</strong>
+                  <span class="dim mono" style="margin-left:8px;font-size:11.5px;">${esc(srv.kind)}${srv.packageName ? ` · ${esc(srv.packageName)}` : ""}${srv.latestVersion ? `@${esc(srv.latestVersion)}` : ""}</span>
+                </div>
+                <span class="pill ${sCls} mono">${esc(srv.status)} · ${esc(srv.statusLabelEs)}</span>
+              </div>
+              <div class="dim mono" style="font-size:11.5px;margin-bottom:6px;">
+                ${srv.resolvedGitHubRepo ? `GitHub Repo: <a href="${esc(srv.resolvedGitHubRepo)}" target="_blank" rel="noopener">${esc(srv.resolvedGitHubRepo)}</a> · Repo Audit: <b>${esc(srv.repoAuditSummary?.verdict || "N/A")}</b> (${esc(srv.repoAuditSummary?.findingsCount ?? 0)} findings)` : "No public GitHub repo resolved (config-level audit applied)"}
+              </div>
+              ${cfgItems || repoItems || `<div style="font-size:12px;color:var(--green);">✓ Zero config risks and zero static repository findings.</div>`}
+            </div>`;
+        }).join("");
+
+        const tri = data.lethalTrifecta || {};
+        out.innerHTML = `
+          <div class="status-box" style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+              <span class="pill ${badgeCls} mono" style="font-size:13px;">${iconOf(data.overallStatus)} ${esc(data.overallStatus)} — ${esc(data.overallLabelEs)}</span>
+              <span class="dim mono">Audited ${esc(data.counts.auditedCount)}/${esc(data.counts.totalDetectedInConfig)} · 🔴 ${esc(data.counts.dangerCount)} · 🟡 ${esc(data.counts.reviewCount)} · 🟢 ${esc(data.counts.cleanCount)}</span>
+            </div>
+            <div style="background:var(--surface-deep);border:1px solid ${tri.detected ? "var(--amber-border)" : "var(--border)"};border-radius:6px;padding:10px;font-size:12px;">
+              <div class="mono" style="font-weight:700;color:${tri.detected ? "var(--amber)" : "var(--green)"};margin-bottom:4px;">
+                ${tri.detected ? "⚠️ LETHAL TRIFECTA DETECTED ACROSS YOUR STACK" : "✓ NO FULL LETHAL TRIFECTA DETECTED"}
+              </div>
+              <div class="dim" style="margin-bottom:4px;">
+                Private Data: <span class="mono">${esc((tri.pillars?.privateDataServers || []).join(", ") || "none")}</span> ·
+                Untrusted Input: <span class="mono">${esc((tri.pillars?.untrustedInputServers || []).join(", ") || "none")}</span> ·
+                Exfil/Exec: <span class="mono">${esc((tri.pillars?.exfiltrationChannelServers || []).join(", ") || "none")}</span>
+              </div>
+              <div>${esc(tri.mitigation || "")}</div>
+            </div>
+            ${data.upgradeNotice ? `<div style="margin-top:8px;font-size:12px;color:var(--amber);">${esc(data.upgradeNotice)}</div>` : ""}
+            <div class="dim mono" style="font-size:11px;margin-top:8px;">Audit Seal SHA-256: ${esc(data.auditSealSha256)}</div>
+          </div>
+          ${cards}
+        `;
+      } catch (err) {
+        out.innerHTML = `<div class="status-box">Audit failed: ${esc(err.message)}</div>`;
       }
     }
 

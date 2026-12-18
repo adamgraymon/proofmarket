@@ -892,6 +892,27 @@ export class ProofMarketStoreEngine {
           annotations: { readOnlyHint: true, openWorldHint: true },
         };
       });
+      if (store.handle === "trustgate") {
+        storeTools.unshift({
+          name: "audit_my_mcp_stack_free",
+          description:
+            "[FREE up to 3 MCPs · Stack Doctor & Lethal Trifecta Detector] Audits the operator's installed MCP servers (pass redacted mcpServers config or list of npm/PyPI/GitHub/URL MCP servers — NEVER send raw API keys). Resolves packages to GitHub repos, scans pre-download, detects unpinned npx/uvx rug-pull risks, dangerous mounts, and Simon Willison's Lethal Trifecta, returning 🔴 DANGER / 🟡 REVIEW / 🟢 CLEAN verdicts.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              mcpConfig: {
+                description: "Redacted mcpServers JSON object (e.g. from claude_desktop_config.json / .cursor/mcp.json) or array of MCP package names/URLs.",
+              },
+              accessPassKey: {
+                type: "string",
+                description: "Optional pm_pass_* or pm_mac_* key (free 72h pass at /notary) to audit up to 25 MCPs with 45-file deep scan.",
+              },
+            },
+            required: ["mcpConfig"],
+          },
+          annotations: { readOnlyHint: true, openWorldHint: true },
+        });
+      }
       if (store.handle === "quantgap") {
         storeTools.unshift(
           {

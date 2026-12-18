@@ -25,6 +25,15 @@ import {
   hashSecretSha256,
   isEncryptedVaultEnvelope,
 } from "./securityVault.js";
+import {
+  MACAROON_PREFIX,
+  attenuateAccessPass,
+  parseMacaroonToken,
+  verifyMacaroonChain,
+} from "./macaroonFinops.js";
+
+const REDIS_MACAROON_ROOT_INDEX_KEY = "proofmarket:x402:macaroon_roots:v1";
+const REDIS_FINOPS_RECEIPTS_KEY = "proofmarket:x402:finops_receipts:v1";
 
 export { encodeErc20TransferCalldata };
 
@@ -953,6 +962,184 @@ export class X402FulfillmentLedger {
     this.usedTxs = new Map();
     this.inFlightTxs = new Set();
     this.passes = new Map();
+    this.rootKeyIndex = new Map();
+    this.finopsReceipts = [];
+  }
+
+  async _indexMacaroonRoot(keyHash) {
+    const rootKeyId = String(keyHash || "").slice(0, 16).toLowerCase();
+    if (!rootKeyId) return;
+    this.rootKeyIndex.set(rootKeyId, keyHash);
+    if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
+      await runUpstashCommand(["HSET", REDIS_MACAROON_ROOT_INDEX_KEY, rootKeyId, keyHash], {
+        fetchImpl: this.fetchImpl,
+      });
+    }
+  }
+
+  async _resolveMacaroonRootHash(rootKeyId) {
+    const id = String(rootKeyId || "").trim().toLowerCase();
+    if (!id) return null;
+    if (this.rootKeyIndex.has(id)) return this.rootKeyIndex.get(id);
+    for (const k of this.passes.keys()) {
+      if (k.startsWith(id)) {
+        this.rootKeyIndex.set(id, k);
+        return k;
+      }
+    }
+    if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
+      const found = await runUpstashCommand(["HGET", REDIS_MACAROON_ROOT_INDEX_KEY, id], { fetchImpl: this.fetchImpl });
+      if (found) {
+        this.rootKeyIndex.set(id, found);
+        return found;
+      }
+    }
+    return null;
+  }
+
+  async recordFinOpsReceipt(entry = {}) {
+    const rec = {
+      receiptId: entry.receiptId || `rcpt_${crypto.randomBytes(6).toString("hex")}`,
+      timestampUtc: entry.timestampUtc || new Date().toISOString(),
+      settlementMode: entry.settlementMode || "X402_BASE_USDC",
+      storeHandle: String(entry.storeHandle || "quantgap").toLowerCase(),
+      productId: entry.productId || "quantgap-signal",
+      usdcPaid: Number(entry.usdcPaid || 0),
+      payerAddress: entry.payerAddress ? String(entry.payerAddress).toLowerCase() : null,
+      txHash: entry.txHash ? String(entry.txHash).toLowerCase() : null,
+      passKeyHash: entry.passKeyHash || null,
+      macaroonId: entry.macaroonId || null,
+      deliverableSha256: entry.deliverableSha256 || null,
+    };
+    this.finopsReceipts.unshift(rec);
+    if (this.finopsReceipts.length > 500) this.finopsReceipts.length = 500;
+    if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
+      await runUpstashCommand(["LPUSH", REDIS_FINOPS_RECEIPTS_KEY, JSON.stringify(rec)], { fetchImpl: this.fetchImpl });
+      await runUpstashCommand(["LTRIM", REDIS_FINOPS_RECEIPTS_KEY, "0", "499"], { fetchImpl: this.fetchImpl });
+    }
+    return rec;
+  }
+
+  async listFinOpsReceipts({ passKey = "", txHash = "", payerAddress = "", limit = 100 } = {}) {
+    const cleanPass = String(passKey || "").trim();
+    const cleanTx = String(txHash || "").trim().toLowerCase();
+    const cleanPayer = String(payerAddress || "").trim().toLowerCase();
+
+    let targetPassHash = null;
+    let targetSourceTx = null;
+    if (cleanPass.startsWith("pm_pass_")) {
+      targetPassHash = hashSecretSha256(cleanPass);
+      const rec = await this._loadPassRecord(targetPassHash);
+      if (rec?.sourceTxHash) targetSourceTx = String(rec.sourceTxHash).toLowerCase();
+    } else if (cleanPass.startsWith(MACAROON_PREFIX)) {
+      const parsed = parseMacaroonToken(cleanPass);
+      if (parsed.ok) {
+        targetPassHash = await this._resolveMacaroonRootHash(parsed.payload.rootKeyId);
+        if (targetPassHash) {
+          const rec = await this._loadPassRecord(targetPassHash);
+          if (rec?.sourceTxHash) targetSourceTx = String(rec.sourceTxHash).toLowerCase();
+        }
+      }
+    }
+
+    let pool = [...this.finopsReceipts];
+    if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
+      const rawList = await runUpstashCommand(["LRANGE", REDIS_FINOPS_RECEIPTS_KEY, "0", "299"], {
+        fetchImpl: this.fetchImpl,
+      });
+      if (Array.isArray(rawList) && rawList.length > 0) {
+        const parsedList = rawList
+          .map((item) => {
+            try {
+              return JSON.parse(item);
+            } catch {
+              return null;
+            }
+          })
+          .filter(Boolean);
+        const seenIds = new Set(pool.map((r) => r.receiptId));
+        for (const r of parsedList) {
+          if (!seenIds.has(r.receiptId)) pool.push(r);
+        }
+      }
+      if (cleanTx && !pool.some((r) => r.txHash === cleanTx)) {
+        const rawTx = await runUpstashCommand(["HGET", REDIS_USED_TX_KEY, cleanTx], { fetchImpl: this.fetchImpl });
+        if (rawTx) {
+          try {
+            const parsedTx = JSON.parse(rawTx);
+            pool.push({
+              receiptId: `tx_${cleanTx.slice(2, 14)}`,
+              timestampUtc: parsedTx.consumedAt || new Date().toISOString(),
+              settlementMode: parsedTx.tier || "X402_BASE_USDC",
+              storeHandle: parsedTx.storeHandle || "quantgap",
+              productId: parsedTx.productId || "quantgap-signal",
+              usdcPaid: Number(parsedTx.paidUsdc || parsedTx.amountUsdc || 0),
+              payerAddress: parsedTx.payerAddress || parsedTx.from || null,
+              txHash: cleanTx,
+              deliverableSha256: parsedTx.deliverableSha256 || null,
+            });
+          } catch {}
+        }
+      }
+    }
+    for (const [kTx, meta] of this.usedTxs.entries()) {
+      if (!pool.some((r) => r.txHash === kTx)) {
+        pool.push({
+          receiptId: `tx_${kTx.slice(2, 14)}`,
+          timestampUtc: meta.consumedAt || new Date().toISOString(),
+          settlementMode: meta.tier || "X402_BASE_USDC",
+          storeHandle: meta.storeHandle || "quantgap",
+          productId: meta.productId || "quantgap-signal",
+          usdcPaid: Number(meta.paidUsdc || meta.amountUsdc || 0),
+          payerAddress: meta.payerAddress ? String(meta.payerAddress).toLowerCase() : null,
+          txHash: kTx,
+          deliverableSha256: meta.deliverableSha256 || null,
+        });
+      }
+    }
+
+    const filtered = pool.filter((r) => {
+      if (targetPassHash && (r.passKeyHash === targetPassHash || (targetSourceTx && r.txHash === targetSourceTx))) return true;
+      if (cleanTx && r.txHash === cleanTx) return true;
+      if (cleanPayer && r.payerAddress && r.payerAddress.toLowerCase() === cleanPayer) return true;
+      return false;
+    });
+    return filtered.slice(0, Math.max(1, Math.min(250, Number(limit) || 100)));
+  }
+
+  async mintAttenuatedMacaroon({ parentToken, maxMicroUsdc, allowedRoutes = ["*"], expiresAtMs, delegateLabel = "", nowMs = Date.now() } = {}) {
+    const rawParent = String(parentToken || "").trim();
+    let parentRecord = null;
+    if (rawParent.startsWith("pm_pass_")) {
+      parentRecord = await this._loadPassRecord(hashSecretSha256(rawParent));
+    } else if (rawParent.startsWith(MACAROON_PREFIX)) {
+      const parsed = parseMacaroonToken(rawParent);
+      if (parsed.ok) {
+        const rootHash = await this._resolveMacaroonRootHash(parsed.payload.rootKeyId);
+        if (rootHash) parentRecord = await this._loadPassRecord(rootHash);
+      }
+    }
+    if (!parentRecord) {
+      return { ok: false, status: 403, error: "PARENT_PASS_NOT_FOUND", reason: "Parent pm_pass_* or pm_mac_* token not found." };
+    }
+    const parentExpMs = Date.parse(parentRecord.expiresAt);
+    if (parentExpMs <= nowMs) {
+      return { ok: false, status: 402, error: "PARENT_PASS_EXPIRED", reason: "Parent pass has expired." };
+    }
+    const boundedMax = Math.min(Number(maxMicroUsdc || parentRecord.balanceMicroUsdc || 0), Number(parentRecord.balanceMicroUsdc || 0));
+    if (!Number.isFinite(boundedMax) || boundedMax <= 0) {
+      return { ok: false, status: 402, error: "INSUFFICIENT_PARENT_BALANCE", reason: "Parent pass has 0 micro-USDC remaining." };
+    }
+    const boundedExp = Math.min(Number(expiresAtMs || parentExpMs), parentExpMs);
+    await this._indexMacaroonRoot(parentRecord.keyHash);
+    return attenuateAccessPass({
+      parentToken: rawParent,
+      maxMicroUsdc: boundedMax,
+      allowedRoutes,
+      expiresAtMs: boundedExp,
+      delegateLabel,
+      nowMs,
+    });
   }
 
   tryAcquireTxLock(txHash) {
@@ -1035,12 +1222,21 @@ export class X402FulfillmentLedger {
       paidUsdc,
     };
     this.passes.set(keyHash, passRecord);
+    await this._indexMacaroonRoot(keyHash);
     if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
       const encrypted = encryptVaultPayload(passRecord);
       await runUpstashCommand(["HSET", REDIS_PASSES_KEY, keyHash, JSON.stringify(encrypted)], {
         fetchImpl: this.fetchImpl,
       });
     }
+    await this.recordFinOpsReceipt({
+      settlementMode: tier,
+      storeHandle: passRecord.storeHandle,
+      productId: `access-pass-${tier.toLowerCase()}`,
+      usdcPaid: Number(paidUsdc || 0),
+      txHash,
+      passKeyHash: keyHash,
+    });
     return {
       accessPassKey: rawPassKey,
       tier,
@@ -1089,6 +1285,7 @@ export class X402FulfillmentLedger {
       paidUsdc: 0,
     };
     this.passes.set(keyHash, passRecord);
+    await this._indexMacaroonRoot(keyHash);
     if (!this.ephemeralMemoryOnly && activePersistenceBackend() === "upstash-redis") {
       const encrypted = encryptVaultPayload(passRecord);
       await runUpstashCommand(["HSET", REDIS_PASSES_KEY, keyHash, JSON.stringify(encrypted)], {
@@ -1128,12 +1325,33 @@ export class X402FulfillmentLedger {
     return null;
   }
 
-  async consumeAccessPass(rawPassKey, storeHandle, { costMicroUsdc = null, nowMs = Date.now() } = {}) {
+  async consumeAccessPass(rawPassKey, storeHandle, { costMicroUsdc = null, requestedRoute = "*", nowMs = Date.now() } = {}) {
     const clean = String(rawPassKey || "").trim();
-    if (!clean.startsWith("pm_pass_")) {
-      return { ok: false, status: 401, error: "INVALID_ACCESS_PASS_FORMAT", reason: "Access pass must start with pm_pass_." };
+    const isMacaroon = clean.startsWith(MACAROON_PREFIX);
+    if (!clean.startsWith("pm_pass_") && !isMacaroon) {
+      return {
+        ok: false,
+        status: 401,
+        error: "INVALID_ACCESS_PASS_FORMAT",
+        reason: "Access pass must start with pm_pass_ or pm_mac_.",
+      };
     }
-    const keyHash = hashSecretSha256(clean);
+
+    let keyHash = "";
+    let parsedMacaroon = null;
+    if (isMacaroon) {
+      parsedMacaroon = parseMacaroonToken(clean);
+      if (!parsedMacaroon.ok) {
+        return { ok: false, status: 401, error: parsedMacaroon.error, reason: "Malformed pm_mac_* macaroon token." };
+      }
+      keyHash = await this._resolveMacaroonRootHash(parsedMacaroon.payload.rootKeyId);
+      if (!keyHash) {
+        return { ok: false, status: 403, error: "MACAROON_ROOT_NOT_FOUND", reason: "Parent pass for this macaroon was not found." };
+      }
+    } else {
+      keyHash = hashSecretSha256(clean);
+    }
+
     const rec = await this._loadPassRecord(keyHash);
     if (!rec) {
       return { ok: false, status: 403, error: "ACCESS_PASS_NOT_FOUND", reason: "Access pass key is invalid or unknown." };
@@ -1181,6 +1399,24 @@ export class X402FulfillmentLedger {
     }
 
     const chargeMicro = Number(costMicroUsdc) > 0 ? Math.round(Number(costMicroUsdc)) : unitMicro;
+
+    // Verify full cryptographic Macaroon chain & strict monotonic multi-hop spend cap before deducting!
+    let macCheck = null;
+    if (isMacaroon) {
+      const alreadySpent = Number(rec.macaroonSpend?.[parsedMacaroon.macaroonId] || 0);
+      macCheck = verifyMacaroonChain({
+        token: clean,
+        parentPassKeyHash: rec.keyHash,
+        requestedRoute,
+        costMicroUsdc: chargeMicro,
+        alreadySpentMicroUsdc: alreadySpent,
+        nowMs,
+      });
+      if (!macCheck.ok) {
+        return macCheck;
+      }
+    }
+
     if (rec.balanceMicroUsdc <= 0) {
       return { ok: false, status: 402, error: "ACCESS_PASS_DEPLETED", reason: "Access pass credit balance reached 0 micro-USDC. Send a new USDC payment to renew." };
     }
@@ -1197,6 +1433,10 @@ export class X402FulfillmentLedger {
 
     rec.balanceMicroUsdc -= chargeMicro;
     rec.remainingCalls = Math.floor(rec.balanceMicroUsdc / unitMicro);
+    if (isMacaroon && macCheck) {
+      rec.macaroonSpend = rec.macaroonSpend && typeof rec.macaroonSpend === "object" ? rec.macaroonSpend : {};
+      rec.macaroonSpend[macCheck.macaroonId] = Number(rec.macaroonSpend[macCheck.macaroonId] || 0) + chargeMicro;
+    }
     if (Number(rec.maxCallsPerDay) > 0) {
       const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
       rec.dailyUsageDateUtc = todayUtc;
@@ -1210,6 +1450,15 @@ export class X402FulfillmentLedger {
         fetchImpl: this.fetchImpl,
       });
     }
+    await this.recordFinOpsReceipt({
+      settlementMode: isMacaroon ? `MACAROON_HOP_${macCheck.hop}` : rec.tier,
+      storeHandle: rec.storeHandle,
+      productId: requestedRoute && requestedRoute !== "*" ? requestedRoute : "prepaid-pass-call",
+      usdcPaid: Number((chargeMicro / 1e6).toFixed(6)),
+      txHash: rec.sourceTxHash || null,
+      passKeyHash: keyHash,
+      macaroonId: macCheck?.macaroonId || null,
+    });
     return {
       ok: true,
       tier: rec.tier,
@@ -1219,6 +1468,16 @@ export class X402FulfillmentLedger {
       remainingCalls: rec.remainingCalls,
       maxCalls: rec.maxCalls,
       expiresAt: rec.expiresAt,
+      ...(macCheck
+        ? {
+            macaroonDelegation: {
+              hop: macCheck.hop,
+              macaroonId: macCheck.macaroonId,
+              remainingHopMicroUsdc: macCheck.remainingHopMicroUsdc,
+              allowedRoutes: macCheck.effectiveAllowedRoutes,
+            },
+          }
+        : {}),
     };
   }
 }

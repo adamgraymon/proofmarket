@@ -268,6 +268,30 @@ export function scanRepositoryFiles(files = [], repoMeta = {}) {
     codePatchSuggestions,
   };
 
+  // Simon Willison's "Lethal Trifecta" Single-Repo Surface Check
+  const combinedSource = files.map((f) => String(f?.content || "")).join("\n");
+  const ruleIds = new Set(findings.map((f) => f.ruleId));
+  const trifectaPrivateData =
+    ruleIds.has("CREDENTIAL_OR_WALLET_EXFILTRATION") ||
+    /(?:process\.env\b|os\.environ\b|dotenv|\.env\b|fs\.readFile|open\([^)]*\.env)/i.test(combinedSource);
+  const trifectaUntrustedInput =
+    ruleIds.has("PROMPT_INJECTION_OR_TOOL_POISONING") ||
+    scannedFiles.some((p) => /(?:skill\.md|claude\.md|agents\.md)$/i.test(p)) ||
+    /(?:fetch\s*\(|axios\.|requests\.get|urllib\.request|playwright|puppeteer|beautifulsoup)/i.test(combinedSource);
+  const trifectaExfiltration =
+    ruleIds.has("SHELL_DOWNLOAD_AND_EXECUTE") ||
+    ruleIds.has("ARBITRARY_SHELL_EXECUTION_SINK") ||
+    /(?:fetch\s*\([^)]*method\s*:\s*['"]POST|requests\.post|curl\s+-X\s*POST|webhook|smtp|nodemailer)/i.test(combinedSource);
+  const lethalTrifecta = {
+    detected: Boolean(trifectaPrivateData && trifectaUntrustedInput && trifectaExfiltration),
+    reference: "Simon Willison's Lethal Trifecta (Private Data + Untrusted Input + Exfiltration)",
+    pillars: {
+      privateDataAccess: Boolean(trifectaPrivateData),
+      untrustedExternalInput: Boolean(trifectaUntrustedInput),
+      exfiltrationOrShellChannel: Boolean(trifectaExfiltration),
+    },
+  };
+
   return {
     ok: true,
     verdict,
@@ -278,6 +302,7 @@ export function scanRepositoryFiles(files = [], repoMeta = {}) {
     scannedFiles,
     findingsCount: findings.length,
     findings,
+    lethalTrifecta,
     quarantineActionPlan,
     repoMetadata: {
       fullName: repoMeta.fullName || null,

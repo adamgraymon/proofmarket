@@ -80,7 +80,7 @@ test("ProofMarket HTTP server end-to-end: storefront, /@trustgate, per-store MCP
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   }).then((r) => r.json());
-  assert.equal(mcpList.result.tools.length, 5);
+  assert.equal(mcpList.result.tools.length, 6);
 
   // Local AI Extensions endpoint + runtime filter + safety grading
   const exts = await fetch(`${base}/api/extensions?runtime=ollama`).then((r) => r.json());
