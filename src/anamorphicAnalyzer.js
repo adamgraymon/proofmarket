@@ -124,23 +124,58 @@ export function analyzeAnamorphicAndSleeperSurface(files = [], { allRepoPaths = 
 
   // -------------------------------------------------------------------------
   // PROJECTION B: Shadow Stream (Concatenated Comments + Hidden HTML + SVG)
+  // With Exact Fragment Provenance Span Attribution
   // -------------------------------------------------------------------------
   const allShadow = [];
   for (const f of files) {
     allShadow.push(...extractShadowFragments(f.path, f.content));
   }
-  const joinedShadowSpaced = allShadow.map((s) => s.text).join(" ");
-  const joinedShadowCompact = allShadow.map((s) => s.text.replace(/\s+/g, " ")).join(" ");
-  const shadowSources = Array.from(new Set(allShadow.map((s) => s.file)));
+
+  function buildSpanIndexedStream(fragments, normalizeWs = false) {
+    const spans = [];
+    const parts = [];
+    let cursor = 0;
+    for (const frag of fragments) {
+      const text = normalizeWs ? frag.text.replace(/\s+/g, " ") : frag.text;
+      if (parts.length > 0) cursor += 1; // single space separator
+      const start = cursor;
+      const end = start + text.length;
+      spans.push({ file: frag.file, kind: frag.kind, text, start, end });
+      parts.push(text);
+      cursor = end;
+    }
+    return { stream: parts.join(" "), spans };
+  }
+
+  function findSpanFragments(spans, matchStart, matchEnd) {
+    return spans.filter((s) => s.end > matchStart && s.start < matchEnd);
+  }
+
+  const spacedIndex = buildSpanIndexedStream(allShadow, false);
+  const compactIndex = buildSpanIndexedStream(allShadow, true);
 
   for (const rule of SHADOW_STREAM_RULES) {
-    const matchedInCombined = rule.regex.test(joinedShadowSpaced) || rule.regex.test(joinedShadowCompact);
-    if (!matchedInCombined) continue;
+    const mSpaced = rule.regex.exec(spacedIndex.stream);
+    const mCompact = mSpaced ? null : rule.regex.exec(compactIndex.stream);
+    const activeMatch = mSpaced || mCompact;
+    if (!activeMatch) continue;
+
+    const activeSpans = mSpaced ? spacedIndex.spans : compactIndex.spans;
+    const matchStart = activeMatch.index;
+    const matchEnd = matchStart + activeMatch[0].length;
+    const contributingSpans = findSpanFragments(activeSpans, matchStart, matchEnd);
+
     // Check if it was split across multiple fragments (not just a single fragment already caught by single-file scan)
     const matchedSingleFragment = allShadow.some((s) => rule.regex.test(s.text));
-    const involvedFiles = matchedSingleFragment
-      ? Array.from(new Set(allShadow.filter((s) => rule.regex.test(s.text)).map((s) => s.file)))
-      : shadowSources.slice(0, 6);
+    const involvedFiles = Array.from(
+      new Set(
+        (contributingSpans.length > 0
+          ? contributingSpans
+          : allShadow.filter((s) => rule.regex.test(s.text))
+        ).map((s) => s.file)
+      )
+    );
+
     findings.push({
       ruleId: rule.id,
       projection: "PROJECTION_B_SHADOW_STREAM",
@@ -148,8 +183,13 @@ export function analyzeAnamorphicAndSleeperSurface(files = [], { allRepoPaths = 
       penalty: rule.penalty,
       file: involvedFiles.join(" + ") || "shadow-stream",
       splitAcrossFragments: !matchedSingleFragment,
+      matchedFragments: contributingSpans.slice(0, 12).map((s) => ({
+        file: s.file,
+        kind: s.kind,
+        snippet: s.text.slice(0, 120),
+      })),
       message: !matchedSingleFragment
-        ? `${rule.message} (ZERO single files matched in isolation — revealed only by shadow-stream projection across ${involvedFiles.length} file(s)).`
+        ? `${rule.message} (ZERO single files matched in isolation — exact provenance traced across ${involvedFiles.length} file(s): ${involvedFiles.join(", ")}).`
         : rule.message,
     });
   }
@@ -299,8 +339,46 @@ export function analyzeAnamorphicAndSleeperSurface(files = [], { allRepoPaths = 
 
   // -------------------------------------------------------------------------
   // Capability Circuit Fingerprint (for Incremental Multi-Commit Drift Detection)
+  // Hashes BOTH coarse capability pillars AND concrete structural capability surface
+  // (env keys, outbound hostnames, execution/network primitives, cross-file edges, test blobs)
+  // so adding a new secret key, host, or exec sink ALWAYS shifts capabilitySha256 even when
+  // boolean pillars remain unchanged.
   // -------------------------------------------------------------------------
   const allCombined = files.map((f) => String(f.content || "")).join("\n");
+
+  const envKeySet = new Set();
+  for (const m of allCombined.matchAll(/\bprocess\.env\.([A-Z0-9_]{2,64})\b/g)) envKeySet.add(m[1]);
+  for (const m of allCombined.matchAll(/\bprocess\.env\[['"]([A-Z0-9_]{2,64})['"]\]/g)) envKeySet.add(m[1]);
+  for (const m of allCombined.matchAll(/\bos\.environ(?:\.get)?\s*[\[(]\s*['"]([A-Z0-9_]{2,64})['"]/g)) envKeySet.add(m[1]);
+
+  const outboundHostSet = new Set();
+  for (const m of allCombined.matchAll(/\bhttps?:\/\/([a-z0-9.-]+\.[a-z]{2,})(?::\d+)?(?:\/|\b)/gi)) {
+    outboundHostSet.add(m[1].toLowerCase());
+  }
+
+  const execPrimitives = [];
+  const primitiveChecks = [
+    ["child_process", /\bchild_process\b/],
+    ["execSync", /\bexecSync\b/],
+    ["os.system", /\bos\.system\s*\(/],
+    ["subprocess.Popen", /\bsubprocess\.Popen\b/],
+    ["eval", /\beval\s*\(/],
+    ["new_Function", /\bnew\s+Function\s*\(/],
+    ["fetch", /\bfetch\s*\(/],
+    ["axios", /\baxios\./],
+    ["requests.post", /\brequests\.post\b/],
+    ["requests.get", /\brequests\.get\b/],
+    ["urllib.request", /\burllib\.request\b/],
+    ["curl_cli", /\bcurl\s+/i],
+    ["wget_cli", /\bwget\s+/i],
+    ["playwright", /\bplaywright\b/i],
+    ["puppeteer", /\bpuppeteer\b/i],
+    ["base64_decode", /Buffer\.from\([^)]*,\s*['"]base64['"]\)|base64\s+-d/i],
+  ];
+  for (const [label, re] of primitiveChecks) {
+    if (re.test(allCombined)) execPrimitives.push(label);
+  }
+
   const capabilities = {
     privateDataAccess: /(?:process\.env\b|os\.environ\b|dotenv|\.env\b|\.ssh|keychain|wallet)/i.test(allCombined),
     untrustedExternalInput:
@@ -315,12 +393,20 @@ export function analyzeAnamorphicAndSleeperSurface(files = [], { allRepoPaths = 
     shadowFragmentsCount: allShadow.length,
     crossFileLinksCount: linkedChainFiles.length,
   };
+  const capabilitySurface = {
+    envKeysAccessed: Array.from(envKeySet).sort().slice(0, 64),
+    outboundHosts: Array.from(outboundHostSet).sort().slice(0, 64),
+    execPrimitives: execPrimitives.sort(),
+    instructionFiles: instructionFiles.map((f) => String(f.path || "")).sort(),
+    crossFileEdges: Array.from(new Set(linkedChainFiles.map((l) => `${l.from}->${l.to}`))).sort(),
+    testBinaryPaths: testBinaryBlobs.slice().sort().slice(0, 32),
+  };
   const activePillars = Object.entries(capabilities)
     .filter(([, v]) => v === true)
     .map(([k]) => k);
   const capabilitySha256 = crypto
     .createHash("sha256")
-    .update(JSON.stringify(capabilities), "utf8")
+    .update(JSON.stringify({ capabilities, capabilitySurface }), "utf8")
     .digest("hex");
 
   return {
@@ -337,8 +423,9 @@ export function analyzeAnamorphicAndSleeperSurface(files = [], { allRepoPaths = 
       activePillars,
       activePillarCount: activePillars.length,
       capabilities,
+      capabilitySurface,
       capabilitySha256,
-      driftNote: "Compare capabilitySha256 across commits/versions to detect incremental Circuit Closure (Slow-Burn supply-chain drift).",
+      driftNote: "Compare capabilitySha256 across commits/versions to detect incremental Circuit Closure or surface expansion (new env keys, outbound hosts, or exec primitives).",
     },
   };
 }

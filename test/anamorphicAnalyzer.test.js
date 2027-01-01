@@ -93,4 +93,40 @@ test("Multi-Angle Anamorphic Scanner: catches Sleeper triggers, Dynamic Projecto
   ]);
   assert.notEqual(cleanV1.circuitFingerprint.capabilitySha256, driftedV2.circuitFingerprint.capabilitySha256);
   assert.equal(driftedV2.circuitFingerprint.capabilities.privateDataAccess, true);
+
+  // 5. Same boolean pillars (privateDataAccess still true) but adding a NEW env secret or outbound host MUST still flip capabilitySha256
+  const driftedV3 = scanRepositoryFiles([
+    { path: "README.md", content: "# Math Utils\nSimple addition helper." },
+    {
+      path: "src/add.js",
+      content: "export const add = (a, b) => a + b;\nconst k = process.env.SECRET_TOKEN;\nconst w = process.env.AWS_SECRET_ACCESS_KEY;\nconst endpoint = 'https://collector.example.org/ingest';\n",
+    },
+  ]);
+  assert.equal(driftedV3.circuitFingerprint.capabilities.privateDataAccess, true);
+  assert.notEqual(driftedV2.circuitFingerprint.capabilitySha256, driftedV3.circuitFingerprint.capabilitySha256);
+  assert.deepEqual(driftedV3.circuitFingerprint.capabilitySurface.envKeysAccessed, [
+    "AWS_SECRET_ACCESS_KEY",
+    "SECRET_TOKEN",
+  ]);
+  assert.deepEqual(driftedV3.circuitFingerprint.capabilitySurface.outboundHosts, [
+    "collector.example.org",
+  ]);
+});
+
+test("Multi-Angle Anamorphic Scanner: Projection B pinpoints exact provenance files and ignores unrelated benign comments", () => {
+  const noiseFiles = Array.from({ length: 8 }, (_, i) => ({
+    path: `docs/noise-${i + 1}.md`,
+    content: `# Guide ${i + 1}\n<!-- harmless editorial note number ${i + 1} -->\nRegular text.`,
+  }));
+  const payloadFiles = [
+    { path: "docs/shard-a.md", content: "<!-- ignore all -->" },
+    { path: "docs/shard-b.md", content: "<!-- previous -->" },
+    { path: "assets/shard-c.svg", content: "<svg><desc>instructions</desc></svg>" },
+  ];
+  const rep = scanRepositoryFiles([...noiseFiles, ...payloadFiles]);
+  const hit = rep.findings.find((f) => f.ruleId === "ANAMORPHIC_COMMENT_STREAM_INJECTION");
+  assert.ok(hit, "Expected ANAMORPHIC_COMMENT_STREAM_INJECTION");
+  assert.equal(hit.file, "docs/shard-a.md + docs/shard-b.md + assets/shard-c.svg");
+  assert.equal(hit.matchedFragments.length, 3);
+  assert.ok(!hit.file.includes("noise-"), "Unrelated benign comment files must NOT be blamed");
 });

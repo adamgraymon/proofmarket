@@ -229,6 +229,7 @@ export function scanRepositoryFiles(files = [], repoMeta = {}) {
       severity: af.severity,
       penalty: af.penalty,
       splitAcrossFragments: Boolean(af.splitAcrossFragments),
+      ...(Array.isArray(af.matchedFragments) ? { matchedFragments: af.matchedFragments } : {}),
       message: af.message,
       remediation: null,
     });
